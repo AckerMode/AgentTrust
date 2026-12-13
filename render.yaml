@@ -2,7 +2,7 @@ services:
   - type: web
     name: agenttrust-api
     runtime: docker
-    dockerfilePath: ./docker/Dockerfile
+    dockerfilePath: ./docker/Dockerfile.api
     dockerContext: .
     plan: free
     healthCheckPath: /healthz
