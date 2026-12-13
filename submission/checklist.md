@@ -9,7 +9,7 @@
 - [x] Verify `git status` excludes `.env`, `data/*.db`, `bin/`, `node_modules/`, `frontend/dist/`, `frontend/public/runtime/`
 
 ## 2. Public GitHub Repository (H09)
-- [ ] Initialize Git in `Project/` (`git init`, `git add .`, `git commit`)
+- [x] Initialize Git in `Project/` (`git init`, `git add .`, `git commit`)
 - [ ] Create public GitHub repo and push (`git remote add origin ...; git push -u origin main`)
 - [ ] Confirm `LICENSE` (Apache-2.0) and `README.md` render cleanly on GitHub
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -86,6 +87,11 @@ func resolveProviderAndBase(prov, base string, keys []string) (string, string) {
 			b = "https://openrouter.ai/api/v1"
 		case strings.HasPrefix(k, "sk-"):
 			b = "https://api.openai.com/v1"
+		}
+	}
+	if b != "" {
+		if u, err := url.Parse(b); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			b = ""
 		}
 	}
 	if p == "" || p == "auto" {
@@ -353,6 +359,9 @@ func (c *Client) callOpenAIChat(ctx context.Context, apiKey, model, sysPrompt, u
 
 func (c *Client) callGeminiGenerate(ctx context.Context, apiKey, model, sysPrompt, userPrompt string, maxTokens int, answer *string) (int, string, error) {
 	cleanModel := strings.TrimPrefix(strings.TrimSpace(model), "models/")
+	if cleanModel == "" || strings.ContainsAny(cleanModel, "/\\?#") || strings.Contains(cleanModel, "..") {
+		return 0, "", errors.New("invalid Gemini model identifier")
+	}
 	payload := map[string]any{
 		"systemInstruction": map[string]any{
 			"parts": []map[string]string{{"text": sysPrompt}},
@@ -366,13 +375,15 @@ func (c *Client) callGeminiGenerate(ctx context.Context, apiKey, model, sysPromp
 		},
 	}
 	b, _ := json.Marshal(payload)
-	reqURL := fmt.Sprintf("%s/models/%s:generateContent", c.baseURL, cleanModel)
+	reqURL := fmt.Sprintf("%s/models/%s:generateContent", c.baseURL, url.PathEscape(cleanModel))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(b))
 	if err != nil {
 		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", apiKey)
+	if apiKey != "" {
+		req.Header.Set("x-goog-api-key", apiKey)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {

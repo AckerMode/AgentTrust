@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agenttrust/agenttrust/internal/config"
@@ -34,16 +36,17 @@ const maxAPIRequestBytes = 2 << 20 // 2 MiB
 
 // Server encapsulates HTTP API routes, security middleware, Open Agentic Web static serving, and SPA serving.
 type Server struct {
-	cfg        config.Config
-	store      *store.Store
-	orch       *scan.Orchestrator
-	registry   *rules.Registry
-	hub        *events.Hub
-	mcpHandler http.Handler
-	llmClient  *llm.Client
-	localToken string
-	logger     *slog.Logger
-	mux        *http.ServeMux
+	cfg         config.Config
+	store       *store.Store
+	orch        *scan.Orchestrator
+	registry    *rules.Registry
+	hub         *events.Hub
+	mcpHandler  http.Handler
+	llmClient   *llm.Client
+	localToken  string
+	authLimiter *authRateLimiter
+	logger      *slog.Logger
+	mux         *http.ServeMux
 }
 
 func NewServer(
@@ -57,16 +60,17 @@ func NewServer(
 	logger *slog.Logger,
 ) *Server {
 	s := &Server{
-		cfg:        cfg,
-		store:      st,
-		orch:       orch,
-		registry:   reg,
-		hub:        hub,
-		mcpHandler: mcpHandler,
-		llmClient:  llm.NewClient(cfg),
-		localToken: localToken,
-		logger:     logger,
-		mux:        http.NewServeMux(),
+		cfg:         cfg,
+		store:       st,
+		orch:        orch,
+		registry:    reg,
+		hub:         hub,
+		mcpHandler:  mcpHandler,
+		llmClient:   llm.NewClient(cfg),
+		localToken:  localToken,
+		authLimiter: newAuthRateLimiter(10, time.Minute),
+		logger:      logger,
+		mux:         http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
@@ -168,6 +172,12 @@ func (s *Server) handleAuthUnlock(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	clientIP := remoteHostIP(r.RemoteAddr)
+	if !s.authLimiter.allow(clientIP) {
+		w.Header().Set("Retry-After", "60")
+		writeErr(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "too many failed password attempts; retry later")
+		return
+	}
 	var req struct {
 		Password string `json:"password"`
 	}
@@ -176,9 +186,11 @@ func (s *Server) handleAuthUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !security.ConstantTimeTokenMatch(req.Password, s.cfg.AccessPassword) {
+		s.authLimiter.recordFailure(clientIP)
 		writeErr(w, r, http.StatusUnauthorized, "INVALID_PASSWORD", "invalid access password")
 		return
 	}
+	s.authLimiter.reset(clientIP)
 	authTok := security.SignAuthToken(s.localToken, s.cfg.AccessPassword)
 	isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	sameSite := http.SameSiteLaxMode
@@ -228,9 +240,11 @@ func (s *Server) isAuthenticated(r *http.Request) bool {
 			return true
 		}
 	}
-	if qTok := r.URL.Query().Get("auth_token"); qTok != "" {
-		if security.VerifyAuthToken(s.localToken, s.cfg.AccessPassword, qTok) {
-			return true
+	if r.Method == http.MethodGet && (strings.HasSuffix(r.URL.Path, "/events") || strings.HasSuffix(r.URL.Path, "/export")) {
+		if qTok := r.URL.Query().Get("auth_token"); qTok != "" {
+			if security.VerifyAuthToken(s.localToken, s.cfg.AccessPassword, qTok) {
+				return true
+			}
 		}
 	}
 	if c, err := r.Cookie("agenttrust_auth"); err == nil && c.Value != "" {
@@ -343,8 +357,23 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListScans(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
+	var limit, offset int
+	if rawLimit := q.Get("limit"); rawLimit != "" {
+		v, err := strconv.Atoi(rawLimit)
+		if err != nil || v < 1 {
+			writeErr(w, r, http.StatusBadRequest, "INVALID_REQUEST", "limit must be a positive integer")
+			return
+		}
+		limit = v
+	}
+	if rawOffset := q.Get("offset"); rawOffset != "" {
+		v, err := strconv.Atoi(rawOffset)
+		if err != nil || v < 0 {
+			writeErr(w, r, http.StatusBadRequest, "INVALID_REQUEST", "offset must be a non-negative integer")
+			return
+		}
+		offset = v
+	}
 	runs, err := s.store.ListScans(r.Context(), store.ScanFilter{
 		Origin:      q.Get("origin"),
 		RiskBand:    q.Get("risk_band"),
@@ -375,9 +404,21 @@ func (s *Server) handleGetScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusNotFound, "SCAN_NOT_FOUND", "scan not found")
 		return
 	}
-	ruleResults, _ := s.store.ListRuleResults(r.Context(), scanID)
-	caps, _ := s.store.ListCapabilities(r.Context(), scanID)
-	agents, _ := s.store.ListAgents(r.Context(), scanID)
+	ruleResults, err := s.store.ListRuleResults(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load rule results")
+		return
+	}
+	caps, err := s.store.ListCapabilities(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load capabilities")
+		return
+	}
+	agents, err := s.store.ListAgents(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load agents")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"scan":         run,
 		"agents":       agents,
@@ -422,9 +463,21 @@ func (s *Server) handleGetGraph(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusNotFound, "SCAN_NOT_FOUND", "scan not found")
 		return
 	}
-	agents, _ := s.store.ListAgents(r.Context(), scanID)
-	edges, _ := s.store.ListEdges(r.Context(), scanID)
-	findings, _ := s.store.ListFindings(r.Context(), scanID, "", "", "")
+	agents, err := s.store.ListAgents(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load agents")
+		return
+	}
+	edges, err := s.store.ListEdges(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load graph edges")
+		return
+	}
+	findings, err := s.store.ListFindings(r.Context(), scanID, "", "", "")
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load findings")
+		return
+	}
 
 	// Reconstruct enriched GraphNodes from persisted agents + edge endpoints.
 	nodeMap := make(map[string]model.GraphNode)
@@ -651,16 +704,45 @@ func (s *Server) handleExportScan(w http.ResponseWriter, r *http.Request) {
 		format = "json"
 	}
 	run, err := s.store.GetScan(r.Context(), scanID)
-	if err != nil || run == nil {
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load scan")
+		return
+	}
+	if run == nil {
 		writeErr(w, r, http.StatusNotFound, "SCAN_NOT_FOUND", "scan not found")
 		return
 	}
-	arts, _ := s.store.ListArtifacts(r.Context(), scanID)
-	agents, _ := s.store.ListAgents(r.Context(), scanID)
-	edges, _ := s.store.ListEdges(r.Context(), scanID)
-	caps, _ := s.store.ListCapabilities(r.Context(), scanID)
-	findings, _ := s.store.ListFindings(r.Context(), scanID, "", "", "")
-	sims, _ := s.store.ListPolicySimulations(r.Context(), scanID)
+	arts, err := s.store.ListArtifacts(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load artifacts")
+		return
+	}
+	agents, err := s.store.ListAgents(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load agents")
+		return
+	}
+	edges, err := s.store.ListEdges(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load edges")
+		return
+	}
+	caps, err := s.store.ListCapabilities(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load capabilities")
+		return
+	}
+	findings, err := s.store.ListFindings(r.Context(), scanID, "", "", "")
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load findings")
+		return
+	}
+	sims, err := s.store.ListPolicySimulations(r.Context(), scanID)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load policy simulations")
+		return
+	}
+	safeScanID := sanitizeFilenamePart(scanID)
 
 	rep := report.Build(*run, arts, agents, edges, caps, findings, sims)
 	switch format {
@@ -671,13 +753,13 @@ func (s *Server) handleExportScan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="agenttrust-%s.json"`, scanID))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="agenttrust-%s.json"`, safeScanID))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(b)
 	case "markdown", "md":
 		md := report.RenderMarkdown(rep)
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="agenttrust-%s.md"`, scanID))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="agenttrust-%s.md"`, safeScanID))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(md))
 	case "html":
@@ -687,7 +769,7 @@ func (s *Server) handleExportScan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="agenttrust-%s.html"`, scanID))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="agenttrust-%s.html"`, safeScanID))
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(htmlDoc))
@@ -836,11 +918,26 @@ func (s *Server) loadSnapshot(ctx context.Context, scanID string) (*diff.ScanSna
 	if err != nil || run == nil {
 		return nil, err
 	}
-	arts, _ := s.store.ListArtifacts(ctx, scanID)
-	ags, _ := s.store.ListAgents(ctx, scanID)
-	edges, _ := s.store.ListEdges(ctx, scanID)
-	caps, _ := s.store.ListCapabilities(ctx, scanID)
-	findings, _ := s.store.ListFindings(ctx, scanID, "", "", "")
+	arts, err := s.store.ListArtifacts(ctx, scanID)
+	if err != nil {
+		return nil, err
+	}
+	ags, err := s.store.ListAgents(ctx, scanID)
+	if err != nil {
+		return nil, err
+	}
+	edges, err := s.store.ListEdges(ctx, scanID)
+	if err != nil {
+		return nil, err
+	}
+	caps, err := s.store.ListCapabilities(ctx, scanID)
+	if err != nil {
+		return nil, err
+	}
+	findings, err := s.store.ListFindings(ctx, scanID, "", "", "")
+	if err != nil {
+		return nil, err
+	}
 	return &diff.ScanSnapshot{
 		Run: *run, Artifacts: arts, Agents: ags, Edges: edges, Caps: caps, Findings: findings,
 	}, nil
@@ -905,11 +1002,16 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'")
 	reqPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
-	candidate := filepath.Join(distDir, reqPath)
-	if reqPath != "" && reqPath != "." {
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			http.ServeFile(w, r, candidate)
-			return
+	if reqPath != "" && reqPath != "." && !strings.HasPrefix(reqPath, "..") {
+		if absDist, err := filepath.Abs(distDir); err == nil {
+			if absCand, err := filepath.Abs(filepath.Join(absDist, reqPath)); err == nil {
+				if rel, err := filepath.Rel(absDist, absCand); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+					if info, err := os.Stat(absCand); err == nil && !info.IsDir() {
+						http.ServeFile(w, r, absCand)
+						return
+					}
+				}
+			}
 		}
 	}
 	http.ServeFile(w, r, indexFile)
@@ -1035,6 +1137,99 @@ func higherSev(a, b string) string {
 		return b
 	}
 	return a
+}
+
+// sanitizeFilenamePart strips characters outside [A-Za-z0-9_-] to prevent Content-Disposition header injection.
+func sanitizeFilenamePart(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return "report"
+	}
+	return b.String()
+}
+
+func remoteHostIP(remoteAddr string) string {
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(remoteAddr)); err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(remoteAddr)
+}
+
+type authRateLimiter struct {
+	mu          sync.Mutex
+	maxFailures int
+	window      time.Duration
+	entries     map[string][]time.Time
+}
+
+func newAuthRateLimiter(maxFailures int, window time.Duration) *authRateLimiter {
+	return &authRateLimiter{
+		maxFailures: maxFailures,
+		window:      window,
+		entries:     make(map[string][]time.Time),
+	}
+}
+
+func (l *authRateLimiter) pruneLocked(now time.Time) {
+	cutoff := now.Add(-l.window)
+	for ip, times := range l.entries {
+		kept := times[:0]
+		for _, t := range times {
+			if t.After(cutoff) {
+				kept = append(kept, t)
+			}
+		}
+		if len(kept) == 0 {
+			delete(l.entries, ip)
+		} else {
+			l.entries[ip] = kept
+		}
+	}
+}
+
+func (l *authRateLimiter) allow(ip string) bool {
+	if ip == "" {
+		ip = "unknown"
+	}
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.entries) > 256 {
+		l.pruneLocked(now)
+	}
+	cutoff := now.Add(-l.window)
+	var recent []time.Time
+	for _, t := range l.entries[ip] {
+		if t.After(cutoff) {
+			recent = append(recent, t)
+		}
+	}
+	l.entries[ip] = recent
+	return len(recent) < l.maxFailures
+}
+
+func (l *authRateLimiter) recordFailure(ip string) {
+	if ip == "" {
+		ip = "unknown"
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.entries[ip] = append(l.entries[ip], time.Now())
+}
+
+func (l *authRateLimiter) reset(ip string) {
+	if ip == "" {
+		ip = "unknown"
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.entries, ip)
 }
 
 // Keep graph import referenced if needed cleanly.

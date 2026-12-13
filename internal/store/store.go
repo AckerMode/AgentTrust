@@ -392,8 +392,12 @@ func (s *Store) ListScans(ctx context.Context, f ScanFilter) ([]model.ScanRun, e
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
 	q += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, f.Offset)
+	args = append(args, limit, offset)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {

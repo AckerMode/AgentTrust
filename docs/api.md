@@ -6,6 +6,8 @@ State-changing `/api/v1/*` requests require `X-AgentTrust-Token` obtained from `
 ## HTTP Endpoints
 - `GET /healthz`, `GET /readyz` — Liveness & SQLite readiness.
 - `GET /api/v1/session` — Per-instance local CSRF token & metadata.
+- `POST /api/v1/auth/unlock` — Verify access password (rate-limited, sets `HttpOnly` cookie + Bearer token).
+- `POST /api/v1/auth/logout` — Clear session cookie.
 - `GET /api/v1/settings` — Active non-secret configuration.
 - `POST /api/v1/scans` — Queue passive scan (`target_url`, `mode`, `options`).
 - `GET /api/v1/scans` — List/filter scan history (`origin`, `risk_band`, `conformance`, `from`, `to`).
@@ -18,11 +20,12 @@ State-changing `/api/v1/*` requests require `X-AgentTrust-Token` obtained from `
 - `POST /api/v1/scans/{scanID}/cancel` — Cancel active scan.
 - `POST /api/v1/scans/{scanID}/browser-probe` — Record browser-originated CORS fetch probe.
 - `POST /api/v1/scans/{scanID}/compare/{otherScanID}` — Semantic structural comparison.
-- `GET /api/v1/scans/{scanID}/export?format=json|markdown` — Export full 20-section report.
+- `GET /api/v1/scans/{scanID}/export?format=json|markdown|html` — Export full 20-section report.
 - `POST /api/v1/analyze` — Analyze supplied `manifest_json`, `network_json`, `links_json` offline without outbound fetches or persistence.
 - `GET /api/v1/rules`, `GET /api/v1/rules/{ruleID}` — Deterministic rule catalogue.
 - `GET /api/v1/policies`, `POST /api/v1/policies` — Policy profile CRUD.
 - `POST /api/v1/policies/simulate`, `GET /api/v1/policies/simulations` — Deterministic policy simulation.
+- `GET /api/v1/assistant/env`, `POST /api/v1/assistant/env/test`, `POST /api/v1/assistant/env/explain` — Optional `.env`-configured LLM helper (disabled when `AGENTTRUST_PUBLIC_DEMO_MODE=true`).
 
 ## MCP Endpoint (`/mcp`)
 Stateless Streamable HTTP (`github.com/modelcontextprotocol/go-sdk`):

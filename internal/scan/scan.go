@@ -288,7 +288,7 @@ func (o *Orchestrator) runScan(ctx context.Context, run model.ScanRun, res manif
 		return
 	}
 
-	manArt := toModelArtifact(run.ID, "manifest", manRes, run.RetainRawArtifacts)
+	manArt := toModelArtifact(run.ID, "manifest", manRes)
 	artifacts = append(artifacts, manArt)
 	evalCtx.ManifestArtifact = &manArt
 
@@ -331,7 +331,7 @@ func (o *Orchestrator) runScan(ctx context.Context, run model.ScanRun, res manif
 	}
 	var linksMap *manifest.LinksMap
 	if linksRes, err := o.fetcher.Get(ctx, res.LinksURL, fetchOpts); err == nil && linksRes.HTTPStatus == 200 {
-		lArt := toModelArtifact(run.ID, "links", linksRes, run.RetainRawArtifacts)
+		lArt := toModelArtifact(run.ID, "links", linksRes)
 		if lm, perr := manifest.ParseLinks(linksRes.Body); perr == nil {
 			linksMap = lm
 			evalCtx.Links = lm
@@ -371,7 +371,7 @@ func (o *Orchestrator) runScan(ctx context.Context, run model.ScanRun, res manif
 			evalCtx.NetworkArtifacts[entry.Name] = &artifacts[len(artifacts)-1]
 			continue
 		}
-		nArt := toModelArtifact(run.ID, "network", nRes, run.RetainRawArtifacts)
+		nArt := toModelArtifact(run.ID, "network", nRes)
 		var rawObj map[string]any
 		if json.Unmarshal(nRes.Body, &rawObj) == nil && rawObj != nil {
 			b, _ := json.Marshal(rawObj)
@@ -652,7 +652,7 @@ func (o *Orchestrator) ExpandPeer(ctx context.Context, scanID string, req Expand
 	if err != nil {
 		return nil, err
 	}
-	peerManArt := toModelArtifact(scanID, "peer_manifest", manRes, run.RetainRawArtifacts)
+	peerManArt := toModelArtifact(scanID, "peer_manifest", manRes)
 	if manRes.HTTPStatus != 200 {
 		return nil, &fetch.FetchError{Code: model.ErrMissingManifest, Message: fmt.Sprintf("peer manifest returned HTTP %d", manRes.HTTPStatus)}
 	}
@@ -692,7 +692,7 @@ func (o *Orchestrator) ExpandPeer(ctx context.Context, scanID string, req Expand
 		if nerr != nil || nRes.HTTPStatus != 200 {
 			continue
 		}
-		nArt := toModelArtifact(scanID, "peer_network", nRes, run.RetainRawArtifacts)
+		nArt := toModelArtifact(scanID, "peer_network", nRes)
 		var rawObj map[string]any
 		if json.Unmarshal(nRes.Body, &rawObj) == nil && rawObj != nil {
 			nb, _ := json.Marshal(rawObj)
@@ -718,12 +718,30 @@ func (o *Orchestrator) ExpandPeer(ctx context.Context, scanID string, req Expand
 	peerFindings, peerRRs := o.registry.EvaluateAll(evalCtx)
 
 	// Merge with existing persisted scan records, preserving original network names and node IDs.
-	existingEdges, _ := o.store.ListEdges(ctx, scanID)
-	existingNets, _ := o.store.ListNetworks(ctx, scanID)
-	existingAgents, _ := o.store.ListAgents(ctx, scanID)
-	existingCaps, _ := o.store.ListCapabilities(ctx, scanID)
-	existingFindings, _ := o.store.ListFindings(ctx, scanID, "", "", "")
-	existingRRs, _ := o.store.ListRuleResults(ctx, scanID)
+	existingEdges, err := o.store.ListEdges(ctx, scanID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load existing edges: %w", err)
+	}
+	existingNets, err := o.store.ListNetworks(ctx, scanID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load existing networks: %w", err)
+	}
+	existingAgents, err := o.store.ListAgents(ctx, scanID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load existing agents: %w", err)
+	}
+	existingCaps, err := o.store.ListCapabilities(ctx, scanID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load existing capabilities: %w", err)
+	}
+	existingFindings, err := o.store.ListFindings(ctx, scanID, "", "", "")
+	if err != nil {
+		return nil, fmt.Errorf("failed to load existing findings: %w", err)
+	}
+	existingRRs, err := o.store.ListRuleResults(ctx, scanID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load existing rule results: %w", err)
+	}
 
 	peerSourceNode := "peer:" + req.PeerURL
 	for i := range existingEdges {
@@ -782,29 +800,39 @@ func (o *Orchestrator) ExpandPeer(ctx context.Context, scanID string, req Expand
 		mergedFindings = append(mergedFindings, f)
 	}
 
-	// Preserve existing network partitions and their agents/capabilities without collapsing network_name.
+	// Preserve existing network partitions and their agents/capabilities deterministically without collapsing network_name.
 	netByName := make(map[string]*model.AgentNetwork, len(existingNets)+len(peerNets))
-	var allNets []model.AgentNetwork
+	orderedNets := make([]*model.AgentNetwork, 0, len(existingNets)+4)
 	for _, en := range existingNets {
 		cp := en
 		netByName[cp.Name] = &cp
+		orderedNets = append(orderedNets, &cp)
 	}
+	agentNet := make(map[string]string, len(existingAgents))
 	for _, ag := range existingAgents {
 		netPtr, ok := netByName[ag.NetworkName]
 		if !ok {
 			tmp := model.AgentNetwork{Name: ag.NetworkName}
 			netPtr = &tmp
 			netByName[ag.NetworkName] = netPtr
+			orderedNets = append(orderedNets, netPtr)
 		}
 		netPtr.Agents = append(netPtr.Agents, ag)
+		agentNet[ag.AgentName] = ag.NetworkName
 	}
-	// Attach existing capabilities to the first preserved network if not already placed.
-	attachedCaps := false
-	for _, np := range netByName {
-		if !attachedCaps {
-			np.Capabilities = append(np.Capabilities, existingCaps...)
-			attachedCaps = true
+	for _, capItem := range existingCaps {
+		if targetNet, ok := agentNet[capItem.AgentName]; ok {
+			if np, exists := netByName[targetNet]; exists {
+				np.Capabilities = append(np.Capabilities, capItem)
+				continue
+			}
 		}
+		if len(orderedNets) > 0 {
+			orderedNets[0].Capabilities = append(orderedNets[0].Capabilities, capItem)
+		}
+	}
+	allNets := make([]model.AgentNetwork, 0, len(orderedNets)+len(peerNets))
+	for _, np := range orderedNets {
 		allNets = append(allNets, *np)
 	}
 	for i := range peerNets {
@@ -969,7 +997,7 @@ func (o *Orchestrator) AnalyzeStaticArtifacts(manifestJSON, networkJSON, linksJS
 	}, nil
 }
 
-func toModelArtifact(scanID, artType string, r *fetch.Result, retainRaw bool) model.Artifact {
+func toModelArtifact(scanID, artType string, r *fetch.Result) model.Artifact {
 	a := model.Artifact{
 		ID:            uuid.NewString(),
 		ScanID:        scanID,
@@ -989,10 +1017,7 @@ func toModelArtifact(scanID, artType string, r *fetch.Result, retainRaw bool) mo
 		DurationMs:    r.DurationMs,
 		RetrievedAt:   time.Now().UTC(),
 	}
-	if retainRaw {
-		a.RawBody = string(r.Body)
-	}
-	// Note: for AT-DATA-004 credential scanning we pass RawBody transiently in memory;
+	// Pass RawBody transiently in memory for AT-DATA-004 credential scanning;
 	// Store.SaveScanResults only persists raw_body when run.RetainRawArtifacts is true.
 	a.RawBody = string(r.Body)
 	return a

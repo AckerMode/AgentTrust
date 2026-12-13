@@ -2,6 +2,19 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "headers": [
     {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/((?!bridge/|open-agentic/bridge/).*)",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    },
+    {
       "source": "/(agent-manifest\\.json|agenttrust\\.network\\.json|links\\.json|agent-mcp\\.json|site-actions\\.js|site\\.js)",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },

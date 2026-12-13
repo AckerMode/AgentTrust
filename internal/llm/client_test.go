@@ -109,3 +109,27 @@ func TestClient_GeminiNativeHeaderAndKeyRedaction(t *testing.T) {
 		t.Fatalf("expected redacted error on auth failure, got %v", err)
 	}
 }
+
+func TestClient_RejectsMalformedGeminiModelAndInvalidBaseURL(t *testing.T) {
+	cBadURL := NewClient(config.Config{
+		LLMProvider: "gemini",
+		LLMBaseURL:  "javascript:alert(1)",
+		LLMAPIKeys:  []string{"AQ.TestKey123456"},
+	})
+	if cBadURL.Status().Configured {
+		t.Fatalf("expected non-http baseURL to be rejected cleanly, got %+v", cBadURL.Status())
+	}
+
+	c := NewClient(config.Config{
+		LLMProvider: "gemini",
+		LLMBaseURL:  "https://generativelanguage.googleapis.com/v1beta",
+		LLMAPIKeys:  []string{"AQ.TestKey123456"},
+		LLMTimeout:  2 * time.Second,
+	})
+	for _, badModel := range []string{"../other", "gemini?alt=media", "gemini#frag", `gemini\bad`} {
+		_, err := c.Explain(context.Background(), badModel, "sys", "hi", 32)
+		if err == nil || !strings.Contains(err.Error(), "invalid Gemini model identifier") {
+			t.Fatalf("expected malformed Gemini model %q to be rejected, got %v", badModel, err)
+		}
+	}
+}

@@ -465,4 +465,58 @@ func TestPublicHostingSecurityControls_PasswordGateAndDemoMode(t *testing.T) {
 		t.Fatalf("logout failed: status=%d err=%v", outResp.StatusCode, err)
 	}
 	outResp.Body.Close()
+
+	// 9. auth_token query param is rejected on non-SSE/export API routes, allowed on export.
+	qScanReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/scans?auth_token="+unlockBody.AuthToken, nil)
+	qScanReq.Host = "agenttrust-api.onrender.com"
+	qScanResp, err := http.DefaultClient.Do(qScanReq)
+	if err != nil || qScanResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for auth_token query param on /api/v1/scans, got %d err=%v", qScanResp.StatusCode, err)
+	}
+	qScanResp.Body.Close()
+
+	// 10. Invalid pagination params return 400.
+	badPageReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/scans?offset=-1", nil)
+	badPageReq.Host = "agenttrust-api.onrender.com"
+	badPageReq.Header.Set("Authorization", "Bearer "+unlockBody.AuthToken)
+	badPageResp, err := http.DefaultClient.Do(badPageReq)
+	if err != nil || badPageResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on negative offset, got %d err=%v", badPageResp.StatusCode, err)
+	}
+	badPageResp.Body.Close()
+
+	// 11. Path traversal probes cannot read repository files via handleFrontend.
+	travReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/../../go.mod", nil)
+	travReq.Host = "agenttrust-api.onrender.com"
+	travClient := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	travResp, err := travClient.Do(travReq)
+	if err != nil {
+		t.Fatalf("traversal probe request failed: %v", err)
+	}
+	travBody := make([]byte, 256)
+	n, _ := travResp.Body.Read(travBody)
+	travResp.Body.Close()
+	if strings.Contains(string(travBody[:n]), "module github.com/agenttrust") {
+		t.Fatalf("traversal probe leaked go.mod")
+	}
+
+	// 12. Repeated failed unlock attempts trigger HTTP 429 RATE_LIMITED after 10 failures.
+	for i := 0; i < 11; i++ {
+		bfReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/unlock", strings.NewReader(`{"password":"wrong"}`))
+		bfReq.Host = "agenttrust-api.onrender.com"
+		bfReq.Header.Set("Origin", "https://agenttrust.vercel.app")
+		bfResp, err := http.DefaultClient.Do(bfReq)
+		if err != nil {
+			t.Fatalf("unlock attempt %d failed: %v", i, err)
+		}
+		bfResp.Body.Close()
+		if i < 10 && bfResp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 before threshold at attempt %d, got %d", i, bfResp.StatusCode)
+		}
+		if i == 10 && bfResp.StatusCode != http.StatusTooManyRequests {
+			t.Fatalf("expected 429 RATE_LIMITED on 11th attempt after 10 failures, got %d", bfResp.StatusCode)
+		}
+	}
 }
