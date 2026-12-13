@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "agenttrust",
+  "front_man": "agenttrust_assistant",
+  "available": true,
+  "endpoint": "/mcp"
+}

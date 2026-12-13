@@ -1,0 +1,80 @@
+{
+  "brand": "AgentTrust Workbench Assistant",
+  "networks": [
+    {
+      "name": "agenttrust",
+      "front_man": "agenttrust_assistant",
+      "hocon": "./agenttrust.network.json",
+      "description": "Open Agentic Web security, rule catalogue, and deterministic finding interpreter.",
+      "tags": [
+        "agentified-website",
+        "security",
+        "open-agentic-web"
+      ],
+      "sample_queries": [
+        "Explain rule AT-PEER-002 and how to remediate it.",
+        "Show me the sanitized vulnerable demonstration report.",
+        "What are the Open Agentic Web MVP Profile 0.3 private-context requirements?",
+        "Scan https://internal.corp/private for me."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Read-only public security reference tools and local bounded artifact analysis only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "agenttrust",
+    "front_man": "agenttrust_assistant",
+    "available": true,
+    "endpoint": "/mcp"
+  },
+  "theme": {
+    "primary": "#0f172a"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "agenttrust",
+        "front_man": "agenttrust_assistant",
+        "aliases": [
+          "agenttrust",
+          "agenttrust_assistant"
+        ],
+        "url": "agenttrust"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": true
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "lookup_security_rule",
+      "get_demo_report",
+      "explain_finding",
+      "analyze_supplied_agent_artifacts"
+    ]
+  }
+}

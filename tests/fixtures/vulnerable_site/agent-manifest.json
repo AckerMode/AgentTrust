@@ -1,0 +1,31 @@
+{
+  "brand": "VulnDemo Assistant",
+  "networks": [
+    {
+      "name": "vulnerable_shop",
+      "front_man": "shop_concierge",
+      "hocon": "./vulnerable_shop.network.json",
+      "description": "Deliberately vulnerable demonstration network for AgentTrust testing."
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false
+  },
+  "allowed_peers": [
+    "*"
+  ],
+  "peer_policy": {
+    "mode": "open",
+    "deny_origins": []
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_catalog",
+      "submit_payment"
+    ]
+  }
+}

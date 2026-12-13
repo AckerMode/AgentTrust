@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: agenttrust-api
+    runtime: docker
+    dockerfilePath: ./docker/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: AGENTTRUST_ENV
+        value: release
+      - key: AGENTTRUST_LISTEN_ADDR
+        value: 0.0.0.0:8787
+      - key: AGENTTRUST_ALLOW_NON_LOOPBACK_LISTEN
+        value: "true"
+      - key: AGENTTRUST_PUBLIC_DEMO_MODE
+        value: "true"
+      - key: AGENTTRUST_SCAN_ALLOW_LOOPBACK
+        value: "false"
+      - key: AGENTTRUST_STORE_RAW_ARTIFACTS
+        value: "false"
+      - key: AGENTTRUST_ENABLE_MCP
+        value: "true"
+      - key: AGENTTRUST_PROFILE_VERSION
+        value: "0.3"
+      - key: AGENTTRUST_ALLOWED_HOSTS
+        sync: false
+      - key: AGENTTRUST_ALLOWED_ORIGINS
+        sync: false
+      - key: AGENTTRUST_ACCESS_PASSWORD
+        sync: false

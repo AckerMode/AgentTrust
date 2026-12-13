@@ -1,0 +1,20 @@
+services:
+  agenttrust:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      AGENTTRUST_ENV: "development"
+      AGENTTRUST_LISTEN_ADDR: "0.0.0.0:8787"
+      AGENTTRUST_ALLOW_NON_LOOPBACK_LISTEN: "true"
+      AGENTTRUST_DATA_DIR: "/data"
+      AGENTTRUST_OPEN_BROWSER: "false"
+    volumes:
+      - "./data:/data"
+    read_only: true
+    tmpfs:
+      - "/tmp"
+    security_opt:
+      - "no-new-privileges:true"

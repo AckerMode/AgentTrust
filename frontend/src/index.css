@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+@import "./styles/tokens.css";
+@import "./styles/components.css";
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink-body);
+    letter-spacing: 0;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}

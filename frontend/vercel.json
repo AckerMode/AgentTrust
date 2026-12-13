@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "headers": [
+    {
+      "source": "/(agent-manifest\\.json|agenttrust\\.network\\.json|links\\.json|agent-mcp\\.json|site-actions\\.js|site\\.js)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, HEAD, OPTIONS" },
+        { "key": "Access-Control-Allow-Headers", "value": "Content-Type" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/(runtime|bridge|\\.well-known|open-agentic)/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, HEAD, OPTIONS" },
+        { "key": "Access-Control-Allow-Headers", "value": "Content-Type" }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!agent-manifest\\.json|agenttrust\\.network\\.json|links\\.json|agent-mcp\\.json|site-actions\\.js|site\\.js|runtime/|bridge/|\\.well-known/|open-agentic/|assets/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

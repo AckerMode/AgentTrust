@@ -1,0 +1,36 @@
+# AgentTrust — Devpost Submission Draft
+
+## Project Name
+AgentTrust
+
+## Tagline
+Security, trust, and risk intelligence for the Open Agentic Web.
+
+## Short Description
+AgentTrust inspects Open Agentic Web manifests and Neuro SAN agent networks before you connect to them—detecting capability risks, private-context (`sly_data`) leaks, prompt-injection indicators, and policy violations with deterministic evidence, explainable Trust Scores, an interactive React Flow Trust Graph, and a consent-gated browser execution Sandbox.
+
+## Problem Statement
+As websites expose autonomous AI agents through public manifests (`agent-manifest.json`) and portable agent networks (`*.network.json`), users and developers face an immediate trust gap:
+- What capabilities and tools does an unfamiliar agent actually declare?
+- Does it forward sensitive private context (`sly_data`) or credentials across origins?
+- Does it use wildcard peer policies (`allowed_peers: ["*"]`), missing input schemas, or unbounded execution limits?
+- Can an external site override your inference router or exfiltrate your BYOK API key?
+
+## Solution
+Built directly on the official **Open Agentic Web MVP specification** (`cognizant-ai-labs/agentic-web` + Neuro SAN Draft 2020-12 schema) rather than inventing a proprietary format or runtime, AgentTrust delivers:
+1. **Deterministic Security Scanner & 42-Rule Engine:** Inspects `agent-manifest.json`, resolved network JSON, `links.json`, and CORS headers through an SSRF-hardened pinned HTTP fetcher across 7 rule groups (`AT-PUB`, `AT-PEER`, `AT-CAP`, `AT-DATA`, `AT-INST`, `AT-EXEC`, `AT-PROV`) without needing any LLM.
+2. **Explainable Trust Score (`0–100`):** Starts at `100` and deducts deduplicated, confidence-weighted penalties (`Critical -25`, `High -15`, `Medium -7`, `Low -3`) across 6 weighted categories (`Identity & provenance`, `Network transparency`, `Capability safety`, `Instruction safety`, `Data privacy`, `Interaction & peer safety`), with an explicit `Insufficient evidence` state for failed/empty scans.
+3. **Agent Identity & Capability Inspector:** Breaks down every agent's role, redacted instructions, input schemas, execution limits, and deterministic capability classifications (`Read-only`, `Write`, `Financial / Transactional`, `MCP Server`, `External Network / API`, etc.).
+4. **Interactive React Flow Trust Graph:** Visualizes agents, tools, MCP endpoints, external peers, and unresolved references colored by risk severity with click-to-inspect details.
+5. **Deterministic Policy Lab & Controlled Browser Sandbox:** Evaluates `ALLOW` / `ALLOW_WITH_RESTRICTIONS` / `REQUIRE_APPROVAL` / `DENY` policies and executes live cross-site interactions inside the official `agentify-website` browser runtime with explicit pre-flight consent, isolated `sly_data`, and browser-only BYOK key isolation.
+6. **AgentTrust's Own Compliant Agentic Website:** Publishes `agent-manifest.json`, `agenttrust.network.json`, `links.json`, and read-only `/mcp` tools (`lookup_security_rule`, `get_demo_report`, `explain_finding`, `analyze_agent_artifacts`) so external agentic sites can discover and call AgentTrust cross-origin.
+
+## Technology Stack
+- **Backend:** Go 1.26 modular monolith, SQLite WAL (`modernc.org/sqlite`), Draft 2020-12 JSON Schema (`jsonschema/v6`), Official Go MCP SDK (`modelcontextprotocol/go-sdk`), SSRF-pinned `net/http` client.
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, `@xyflow/react` (React Flow), `recharts`, `lucide-react`, token-driven CSS system (`DESIGN-sap.md`).
+- **Open Agentic Web Compliance:** Official `cognizant-ai-labs/agentic-web` `build_network.mjs`, `check_partner.mjs`, `agentify-website` browser runtime, and `action-bridge.html`.
+- **Deployment:** Split HTTPS deployment — Vercel (frontend + CORS-enabled static Open Agentic Web artifacts) + Render Docker container (Go API + `/mcp` + UptimeRobot on `/healthz`).
+
+## What's Next
+- Community reputation feeds and signed provenance attestation verification.
+- Expanded active MCP capability probing with explicit consent boundaries.

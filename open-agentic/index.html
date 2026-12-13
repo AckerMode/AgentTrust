@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AgentTrust — Open Agentic Web Runtime</title>
+  <link rel="stylesheet" href="./runtime/ui.css" />
+  <script type="module" src="./site.js"></script>
+</head>
+<body style="font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem;">
+  <header>
+    <h1>AgentTrust Open Agentic Web Node</h1>
+    <p>Published network: <code>agenttrust</code> · Front agent: <code>agenttrust_assistant</code> · MCP: <code>/mcp</code></p>
+  </header>
+  <section id="assistant" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Ask AgentTrust</h2>
+    <p class="assistant-note">Your messages and supplied artifacts are sent only to the LLM provider you configure below. BYOK keys remain in your browser and are never forwarded to peer sites.</p>
+    <p id="assistant-status" role="status">Connecting AgentTrust runtime...</p>
+    <div id="agent-app">
+      <div data-ns-slot="header"></div>
+      <div class="assistant-panels">
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </div>
+      <div data-ns-slot="settings"></div>
+    </div>
+  </section>
+</body>
+</html>

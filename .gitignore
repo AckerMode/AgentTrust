@@ -1,0 +1,38 @@
+# Binaries & build artifacts
+bin/
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+
+# Local data & env
+.env
+.env.local
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/public/
+*.tsbuildinfo
+playwright-report/
+test-results/
+docs/demo-recording.webm
+
+# Upstream clones (re-fetched from docs/upstream-versions.md)
+tools/upstream-neuro-san/
+tools/upstream-agentic-web/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

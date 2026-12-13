@@ -1,0 +1,126 @@
+/* AgentTrust Design Tokens — derived strictly from DESIGN-sap.md */
+
+:root {
+  /* Brand & Accent Colors */
+  --color-primary: #0057d2;
+  --color-primary-deep: #0040b0;
+  --color-on-primary: #ffffff;
+  --color-navy: #022879;
+  --color-sky: #6bc0ff;
+
+  /* Surface & Band Colors */
+  --color-canvas: #ffffff;
+  --color-chrome: #f5f6f7;
+  --color-band: #eaecee;
+  --color-band-blue: #ebf8ff;
+  --color-band-lavender: #f7f4ff;
+
+  /* 5-Tier Text Hierarchy & Rules */
+  --color-ink: #000000;
+  --color-ink-lead: #3c3c3c;
+  --color-ink-body: #223548;
+  --color-ink-list: #354a5f;
+  --color-ink-meta: #475e75;
+  --color-ink-nav: #545454;
+  --color-hairline: #475e75;
+  --color-border-subtle: #d5d9de;
+
+  /* Semantic Security & Conformance Status Tokens */
+  --color-status-safe: #0f7b4c;
+  --color-status-safe-bg: #ecfdf3;
+  --color-status-safe-border: #86efac;
+
+  --color-status-warn: #92400e;
+  --color-status-warn-bg: #fffbeb;
+  --color-status-warn-border: #fcd34d;
+
+  --color-status-high: #9a3412;
+  --color-status-high-bg: #fff7ed;
+  --color-status-high-border: #fdba74;
+
+  --color-status-critical: #991b1b;
+  --color-status-critical-bg: #fef2f2;
+  --color-status-critical-border: #fca5a5;
+
+  --color-status-info: #0040b0;
+  --color-status-info-bg: #ebf8ff;
+  --color-status-info-border: #93c5fd;
+
+  --color-status-neutral: #354a5f;
+  --color-status-neutral-bg: #f5f6f7;
+  --color-status-neutral-border: #d5d9de;
+
+  /* Typography */
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-display-size: 57px;
+  --text-display-lh: 62.7px;
+  --text-hero-size: 36px;
+  --text-hero-lh: 39.6px;
+  --text-section-size: 32px;
+  --text-section-lh: 35.2px;
+  --text-lead-size: 28px;
+  --text-lead-lh: 30.8px;
+  --text-subhead-size: 20px;
+  --text-subhead-lh: 22px;
+  --text-body-lg-size: 20px;
+  --text-body-lg-lh: 30px;
+  --text-body-size: 18px;
+  --text-body-lh: 27px;
+  --text-button-size: 16px;
+  --text-button-lh: 17.6px;
+  --text-nav-size: 15px;
+  --text-nav-lh: 21px;
+  --text-caption-size: 14px;
+  --text-caption-lh: 21px;
+  --text-micro-size: 12px;
+  --text-micro-lh: 18px;
+
+  /* Radius Scale (Zero pills) */
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* Spacing Scale (8px base + fine sub-steps) */
+  --space-xxs: 2px;
+  --space-xs: 3px;
+  --space-sm: 8px;
+  --space-md: 9px;
+  --space-lg: 10px;
+  --space-xl: 12px;
+  --space-xxl: 15px;
+  --space-wide: 16px;
+  --space-section: 20px;
+  --space-giant: 24px;
+  --space-max: 32px;
+  --space-huge: 40px;
+  --space-hero: 48px;
+  --space-band: 56px;
+  --space-page: 72px;
+
+  /* Layout Chrome */
+  --chrome-height: 60px;
+  --tab-rail-height: 44px;
+  --container-max: 1280px;
+}
+
+@theme {
+  --color-primary: var(--color-primary);
+  --color-primary-deep: var(--color-primary-deep);
+  --color-navy: var(--color-navy);
+  --color-sky: var(--color-sky);
+  --color-canvas: var(--color-canvas);
+  --color-chrome: var(--color-chrome);
+  --color-band: var(--color-band);
+  --color-band-blue: var(--color-band-blue);
+  --color-band-lavender: var(--color-band-lavender);
+  --color-ink: var(--color-ink);
+  --color-ink-lead: var(--color-ink-lead);
+  --color-ink-body: var(--color-ink-body);
+  --color-ink-list: var(--color-ink-list);
+  --color-ink-meta: var(--color-ink-meta);
+  --color-ink-nav: var(--color-ink-nav);
+  --color-hairline: var(--color-hairline);
+}

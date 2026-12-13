@@ -1,0 +1,11 @@
+bin/
+dist/
+data/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+test-results/
+playwright-report/
+tools/upstream-neuro-san/
+docs/demo-recording.webm
+.git/

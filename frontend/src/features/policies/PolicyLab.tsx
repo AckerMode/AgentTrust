@@ -1,0 +1,266 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Shield, Sliders } from 'lucide-react';
+import { api } from '../../api/client';
+import type { PolicyDecision, PolicyEvalRequest, PolicyProfile } from '../../types/agenttrust';
+
+export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId }) => {
+  const [policy, setPolicy] = useState<PolicyProfile | null>(null);
+  const [savedMsg, setSavedMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+  const [decision, setDecision] = useState<PolicyDecision | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+  const [req, setReq] = useState<PolicyEvalRequest>({
+    caller_origin: 'https://caller.example',
+    destination_origin: 'https://peer.example',
+    caller_network_identity: 'caller_net',
+    destination_network_identity: 'peer_net',
+    agent_name: 'shop_concierge',
+    tool_name: 'submit_payment',
+    operation_effect: 'IRREVERSIBLE',
+    requested_capability: 'mcp',
+    data_classes_requested: ['session_token', 'api_key'],
+    is_remote: true,
+    origin_known: false,
+    user_approved_origin: false,
+    delegation_depth: 2,
+    current_remote_calls: 1,
+    concurrent_ops: 1,
+    elapsed_seconds: 5,
+    transfer_byok_key: false,
+    override_caller_router: false,
+    broad_private_forwarding: false,
+  });
+
+  useEffect(() => {
+    api.listPolicies().then((r) => {
+      if (r.policies.length > 0) setPolicy(r.policies[0]);
+    }).catch((err: any) => {
+      setErrMsg(err?.message || 'Failed to load policy profiles');
+    });
+    return () => {
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    };
+  }, []);
+
+  async function handleSavePolicy() {
+    if (!policy) return;
+    setErrMsg('');
+    try {
+      const saved = await api.savePolicy(policy);
+      setPolicy(saved);
+      setSavedMsg(`Saved profile v${saved.version}`);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => setSavedMsg(''), 2500);
+    } catch (err: any) {
+      setErrMsg(err?.message || 'Failed to save policy profile');
+    }
+  }
+
+  async function handleSimulate(e: React.FormEvent) {
+    e.preventDefault();
+    setErrMsg('');
+    try {
+      const res = await api.simulatePolicy({
+        scan_id: activeScanId,
+        policy: policy || undefined,
+        request: req,
+      });
+      setDecision(res.decision);
+    } catch (err: any) {
+      setErrMsg(err?.message || 'Policy simulation failed');
+    }
+  }
+
+  const decAlertClass: Record<string, string> = {
+    ALLOW: 'at-alert--safe',
+    ALLOW_WITH_RESTRICTIONS: 'at-alert--info',
+    REQUIRE_APPROVAL: 'at-alert--warn',
+    DENY: 'at-alert--critical',
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="at-panel space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="at-subhead flex items-center gap-2">
+            <Sliders className="w-5 h-5" /> Policy Profile Editor
+          </h2>
+          {policy && (
+            <button type="button" onClick={handleSavePolicy} className="at-btn-primary">
+              Save Policy
+            </button>
+          )}
+        </div>
+        {savedMsg && <div className="at-alert at-alert--safe">{savedMsg}</div>}
+        {policy && (
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="block font-medium mb-1">Allowed Origins (comma-separated)</label>
+              <input
+                type="text"
+                value={policy.allowed_origins.join(', ')}
+                onChange={(e) => setPolicy({ ...policy, allowed_origins: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                className="at-input font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Denied Origins (comma-separated)</label>
+              <input
+                type="text"
+                value={policy.denied_origins.join(', ')}
+                onChange={(e) => setPolicy({ ...policy, denied_origins: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                className="at-input font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Allowed Cross-Boundary Private Data Fields</label>
+              <input
+                type="text"
+                value={policy.allowed_private_data_fields.join(', ')}
+                onChange={(e) => setPolicy({ ...policy, allowed_private_data_fields: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                className="at-input font-mono"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-medium mb-1">Max Delegation Depth</label>
+                <input
+                  type="number"
+                  value={policy.max_delegation_depth}
+                  onChange={(e) => setPolicy({ ...policy, max_delegation_depth: Number(e.target.value) })}
+                  className="at-input font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Max Remote Calls</label>
+                <input
+                  type="number"
+                  value={policy.max_remote_calls}
+                  onChange={(e) => setPolicy({ ...policy, max_remote_calls: Number(e.target.value) })}
+                  className="at-input font-mono"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <label className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={policy.require_approval_new_origin} onChange={(e) => setPolicy({ ...policy, require_approval_new_origin: e.target.checked })} />
+                <span>Require approval for new origins</span>
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={policy.require_approval_external_mcp} onChange={(e) => setPolicy({ ...policy, require_approval_external_mcp: e.target.checked })} />
+                <span>Require approval for external MCP</span>
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={policy.require_approval_irreversible} onChange={(e) => setPolicy({ ...policy, require_approval_irreversible: e.target.checked })} />
+                <span>Require approval for irreversible ops</span>
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={policy.deny_private_context_cross_network} onChange={(e) => setPolicy({ ...policy, deny_private_context_cross_network: e.target.checked })} />
+                <span>Deny private context cross-boundary</span>
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="at-panel space-y-4">
+        <h2 className="at-subhead flex items-center gap-2">
+          <Shield className="w-5 h-5" /> Deterministic Interaction Simulator
+        </h2>
+        <form onSubmit={handleSimulate} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Destination Origin</label>
+              <input type="text" value={req.destination_origin} onChange={(e) => setReq({ ...req, destination_origin: e.target.value })} className="at-input font-mono" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Tool / Capability</label>
+              <input type="text" value={req.tool_name} onChange={(e) => setReq({ ...req, tool_name: e.target.value })} className="at-input font-mono" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Operation Effect</label>
+              <select value={req.operation_effect} onChange={(e) => setReq({ ...req, operation_effect: e.target.value as any })} className="at-select">
+                <option value="READ">READ</option>
+                <option value="WRITE">WRITE</option>
+                <option value="IRREVERSIBLE">IRREVERSIBLE</option>
+                <option value="UNKNOWN">UNKNOWN</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="requested-capability-select" className="block font-medium mb-1">Requested Capability</label>
+              <select id="requested-capability-select" value={req.requested_capability} onChange={(e) => setReq({ ...req, requested_capability: e.target.value })} className="at-select">
+                <option value="mcp">mcp</option>
+                <option value="peer_agent">peer_agent</option>
+                <option value="site_action">site_action</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Delegation Depth</label>
+              <input type="number" value={req.delegation_depth} onChange={(e) => setReq({ ...req, delegation_depth: Number(e.target.value) })} className="at-input font-mono" />
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Private Data Classes Requested (comma-separated)</label>
+            <input
+              type="text"
+              value={req.data_classes_requested.join(', ')}
+              onChange={(e) => setReq({ ...req, data_classes_requested: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+              className="at-input font-mono"
+            />
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={req.is_remote} onChange={(e) => setReq({ ...req, is_remote: e.target.checked })} />
+              <span>Remote call</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={req.origin_known} onChange={(e) => setReq({ ...req, origin_known: e.target.checked })} />
+              <span>Origin known</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={req.user_approved_origin} onChange={(e) => setReq({ ...req, user_approved_origin: e.target.checked })} />
+              <span>User approved origin</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={!!req.transfer_byok_key} onChange={(e) => setReq({ ...req, transfer_byok_key: e.target.checked })} />
+              <span>Attempt BYOK transfer</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={!!req.override_caller_router} onChange={(e) => setReq({ ...req, override_caller_router: e.target.checked })} />
+              <span>Override caller router</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={!!req.broad_private_forwarding} onChange={(e) => setReq({ ...req, broad_private_forwarding: e.target.checked })} />
+              <span>Broad private forwarding</span>
+            </label>
+          </div>
+          {errMsg && <div role="alert" className="at-alert at-alert--critical">{errMsg}</div>}
+          <button type="submit" className="at-btn-primary">
+            Evaluate Policy Deterministically
+          </button>
+        </form>
+
+        {decision && (
+          <div className="pt-3 border-t space-y-2 text-xs">
+            <div className={`at-alert font-bold text-sm ${decAlertClass[decision.final_decision] || 'at-alert--info'}`}>
+              Decision: {decision.final_decision} — {decision.reason}
+            </div>
+            <div><strong>Matched Rules:</strong></div>
+            <ul className="list-disc list-inside space-y-1 font-mono">
+              {decision.matched_rules.map((m, i) => (
+                <li key={i}>[{m.outcome}] {m.rule_id}: {m.reason}</li>
+              ))}
+            </ul>
+            {decision.fields_removed && decision.fields_removed.length > 0 && (
+              <div><strong>Fields Removed Across Boundary:</strong> <code className="at-code-inline">{decision.fields_removed.join(', ')}</code></div>
+            )}
+            {decision.required_approvals && decision.required_approvals.length > 0 && (
+              <div><strong>Required Approvals:</strong> <code className="at-code-inline">{decision.required_approvals.join(', ')}</code></div>
+            )}
+            <p className="at-meta-micro italic pt-1">{decision.enforcement_scope_notice}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
