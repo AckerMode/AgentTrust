@@ -14,13 +14,13 @@
 - [x] Confirm `LICENSE` (Apache-2.0) and `README.md` render cleanly on GitHub
 
 ## 3. Public HTTPS Deployment (H01, H02, H03, H13)
-- [x] Deploy Render Docker service (`https://agenttrust-api-vbtk.onrender.com`) and verify `GET /healthz`
-- [ ] Configure UptimeRobot HTTP monitor on `https://agenttrust-api-vbtk.onrender.com/healthz` (5-min interval)
-- [ ] Build & deploy Vercel frontend (`https://<vercel-app>.vercel.app`, `VITE_API_BASE_URL=https://agenttrust-api-vbtk.onrender.com`)
-- [ ] Set `AGENTTRUST_ALLOWED_ORIGINS` on Render to exact live Vercel HTTPS domain (`AGENTTRUST_ALLOWED_HOSTS` already set)
+- [x] Deploy Render Docker service (`https://agenttrust-api-vbtk.onrender.com`) serving full React Workbench, Go API, `/mcp`, and CORS Open Agentic Web node (`GET /healthz` verified `200`)
+- [x] Configure UptimeRobot HTTP monitor on `https://agenttrust-api-vbtk.onrender.com/healthz`
+- [ ] *(Optional split-frontend mirror)* Build & deploy Vercel frontend (currently blocked by Vercel token `403` create-project scope; Render container already serves full UI + Open Agentic Web node over HTTPS)
+- [x] Configure Render host security (`AGENTTRUST_ALLOWED_HOSTS=agenttrust-api-vbtk.onrender.com`, `AGENTTRUST_TRUST_PROXY=true`) — update `AGENTTRUST_ALLOWED_ORIGINS` if adding a separate Vercel domain later
 - [x] Decide `AGENTTRUST_ACCESS_PASSWORD` mode for judging (unset during judging for frictionless H13 access + `AGENTTRUST_PUBLIC_DEMO_MODE=true`)
-- [ ] Run `node tools\upstream-agentic-web\skills\agentify-website\scripts\check_partner.mjs https://<vercel-app>.vercel.app/agenttrust --origin https://caller.example`
-- [ ] Test live cross-origin interoperability against a second external public agentic website
+- [x] Run `node tools\upstream-agentic-web\skills\agentify-website\scripts\check_partner.mjs https://agenttrust-api-vbtk.onrender.com/agenttrust --origin https://caller.example` (passed)
+- [x] Test live cross-origin interoperability against a second external public agentic website (`https://pricing-beacon-hub.github.io/pricing_beacon` scanned `COMPLETED` Trust Score 93 + Sandbox pre-flight passed on live HTTPS)
 
 ## 4. Visuals & Devpost Submission (H10, H11, H12)
 - [x] Capture screenshots (`submission/screenshots/01` through `06-sandbox-consent-execution.png`):
