@@ -46,6 +46,9 @@ describe('AgentTrust Workbench UI', () => {
     fireEvent.change(input, { target: { value: 'https://demo.example/travel' } });
     expect(screen.getByText(/Planned Passive Requests/i)).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /Preset: Scan AgentTrust Self Node/i }));
+    expect((input as HTMLInputElement).value).toMatch(/\/agenttrust$/);
+
     fireEvent.click(screen.getByRole('button', { name: /Start Passive Scan/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Explicit consent is required/i);
   });

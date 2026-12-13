@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -141,6 +140,9 @@ func NewHandler(cfg config.Config, reg *rules.Registry, orch *scan.Orchestrator)
 		Stateless:           true,
 		JSONResponse:        true,
 		MaxRequestBodyBytes: 1 << 20, // 1 MiB
+		// httpapi.securityMiddleware enforces strict ValidateHostHeader; disable SDK's
+		// blanket loopback-vs-Host check when explicit non-loopback/AllowedHosts hosting is active.
+		DisableLocalhostProtection: cfg.AllowNonLoopbackListen || len(cfg.AllowedHosts) > 0,
 	})
 
 	limiter := newRateLimiter(cfg.MCPRateLimitPerMinute)
@@ -152,10 +154,7 @@ func NewHandler(cfg config.Config, reg *rules.Registry, orch *scan.Orchestrator)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-		if ip == "" {
-			ip = r.RemoteAddr
-		}
+		ip := security.ClientIP(r, cfg.TrustProxy)
 		if !limiter.allow(ip) {
 			http.Error(w, `{"error":{"code":"RATE_LIMITED","message":"MCP rate limit exceeded"}}`, http.StatusTooManyRequests)
 			return

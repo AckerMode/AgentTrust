@@ -2,9 +2,27 @@
 // via the action bridge. Only read operations are exposed; no visitor secrets or private context.
 
 const SELF_ORIGIN = new URL("../", import.meta.url).origin;
+let cachedBridgeMcpUrl = "";
+
+async function resolveBridgeMcpEndpoint() {
+  if (cachedBridgeMcpUrl) return cachedBridgeMcpUrl;
+  try {
+    const resp = await fetch(new URL("../agent-mcp.json", import.meta.url).href, { cache: "no-store" });
+    if (resp.ok) {
+      const doc = await resp.json();
+      if (doc && typeof doc.endpoint === "string" && /^https?:\/\//i.test(doc.endpoint)) {
+        cachedBridgeMcpUrl = doc.endpoint;
+        return cachedBridgeMcpUrl;
+      }
+    }
+  } catch {}
+  cachedBridgeMcpUrl = `${SELF_ORIGIN}/mcp`;
+  return cachedBridgeMcpUrl;
+}
 
 async function bridgeCallMCP(toolName, args) {
-  const res = await fetch(`${SELF_ORIGIN}/mcp`, {
+  const endpoint = await resolveBridgeMcpEndpoint();
+  const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json, text/event-stream" },
     body: JSON.stringify({

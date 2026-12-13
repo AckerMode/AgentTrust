@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -172,7 +171,7 @@ func (s *Server) handleAuthUnlock(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	clientIP := remoteHostIP(r.RemoteAddr)
+	clientIP := security.ClientIP(r, s.cfg.TrustProxy)
 	if !s.authLimiter.allow(clientIP) {
 		w.Header().Set("Retry-After", "60")
 		writeErr(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "too many failed password attempts; retry later")
@@ -1152,13 +1151,6 @@ func sanitizeFilenamePart(s string) string {
 		return "report"
 	}
 	return b.String()
-}
-
-func remoteHostIP(remoteAddr string) string {
-	if host, _, err := net.SplitHostPort(strings.TrimSpace(remoteAddr)); err == nil && host != "" {
-		return host
-	}
-	return strings.TrimSpace(remoteAddr)
 }
 
 type authRateLimiter struct {

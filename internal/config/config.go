@@ -33,6 +33,7 @@ type Config struct {
 	MaxGraphEdges          int
 	AllowLoopback          bool
 	AllowNonLoopbackListen bool
+	TrustProxy             bool
 	AllowedHosts           []string
 	AllowedOrigins         []string
 	AccessPassword         string
@@ -85,6 +86,7 @@ func Load() (Config, error) {
 		MaxGraphEdges:          getInt("AGENTTRUST_SCAN_MAX_GRAPH_EDGES", 2000),
 		AllowLoopback:          getBool("AGENTTRUST_SCAN_ALLOW_LOOPBACK", false),
 		AllowNonLoopbackListen: getBool("AGENTTRUST_ALLOW_NON_LOOPBACK_LISTEN", false),
+		TrustProxy:             getBool("AGENTTRUST_TRUST_PROXY", false),
 		AllowedHosts:           parseCSVList(getStr("AGENTTRUST_ALLOWED_HOSTS", ""), false),
 		AllowedOrigins:         normalizeOrigins(parseCSVList(getStr("AGENTTRUST_ALLOWED_ORIGINS", ""), false)),
 		AccessPassword:         strings.TrimSpace(os.Getenv("AGENTTRUST_ACCESS_PASSWORD")),

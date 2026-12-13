@@ -218,6 +218,15 @@ window.__callerBooted = booted;
   });
 
   test('Full E2E: scan, auto CORS probe, peer expansion, graph, policy, compare, real Ollama Mode B, and cross-origin peer execution', async ({ page }) => {
+    const captureScreenshots = process.env.AGENTTRUST_CAPTURE_SCREENSHOTS === '1';
+    const shotDir = path.resolve('submission/screenshots');
+    if (captureScreenshots) fs.mkdirSync(shotDir, { recursive: true });
+    const snap = async (filename: string) => {
+      if (captureScreenshots) {
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: path.join(shotDir, filename), fullPage: false });
+      }
+    };
     let browserProbePosted = false;
     page.on('request', (req) => {
       if (req.url().includes('/browser-probe') && req.method() === 'POST') browserProbePosted = true;
@@ -233,6 +242,7 @@ window.__callerBooted = booted;
 
     await expect(page.getByText('Critical finding present')).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => browserProbePosted, { timeout: 5000 }).toBeTruthy();
+    await snap('01-overview-dashboard.png');
 
     const [htmlResp, htmlDownload] = await Promise.all([
       page.waitForResponse((r) => r.url().includes('/export?format=html')),
@@ -250,6 +260,7 @@ window.__callerBooted = booted;
     await page.getByRole('button', { name: /^Agents \(/i }).click();
     await expect(page.getByText(/Agent Identity & Capability Inspector/i)).toBeVisible();
     await expect(page.getByText('shop_concierge').first()).toBeVisible();
+    await snap('02-agents-inspector.png');
 
     await page.getByRole('button', { name: /^Findings \(/i }).click();
     console.log('[e2e] step2: expanding aliased peer');
@@ -258,10 +269,12 @@ window.__callerBooted = booted;
     await page.getByLabel(/Allow HTTP \(local dev peers\)/i).check();
     await page.getByRole('button', { name: /Approve & Inspect Peer/i }).last().click();
     await expect(page.getByText(/Origin: http:\/\/127\.0\.0\.1:18802 · Status: verified/i).first()).toBeVisible({ timeout: 10_000 });
+    await snap('03-findings-breakdown.png');
 
     await page.getByRole('button', { name: /Trust Graph/i }).click();
     await page.getByRole('button', { name: 'Node shop_concierge' }).click();
     await expect(page.getByText(/Associated Findings/i)).toBeVisible();
+    await snap('04-trust-graph.png');
 
     await page.getByRole('button', { name: /^Sandbox$/i }).click();
     await page.getByLabel(/Target Agent Network URL/i).fill('http://127.0.0.1:18802/hardened_guide');
@@ -273,6 +286,7 @@ window.__callerBooted = booted;
     console.log('[e2e] step3: policy lab');
     await page.getByRole('button', { name: /Evaluate Policy Deterministically/i }).click();
     await expect(page.getByText(/Decision: REQUIRE_APPROVAL/i)).toBeVisible();
+    await snap('05-policy-lab.png');
 
     await page.getByLabel(/Requested Capability/i).selectOption('peer_agent');
     await page.getByLabel(/Broad private forwarding/i).check();
@@ -330,6 +344,7 @@ window.__callerBooted = booted;
     await expect(page.getByText(/Execution Trace & Result/i)).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText(/Agent Response/i)).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText(/Sandbox Interaction Audit Log \(1\)/i)).toBeVisible();
+    await snap('06-sandbox-consent-execution.png');
 
     await page.getByRole('button', { name: /AI Assistant/i }).click();
     await page.getByRole('button', { name: /Delete Saved Profile/i }).click();

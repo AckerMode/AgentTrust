@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "stage": "node scripts/stage-open-agentic.mjs",
     "build": "tsc -b && vite build",
+    "vercel-build": "node scripts/stage-open-agentic.mjs && tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run"
   },

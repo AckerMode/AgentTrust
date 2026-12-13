@@ -520,3 +520,122 @@ func TestPublicHostingSecurityControls_PasswordGateAndDemoMode(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthRateLimiter_TrustProxy(t *testing.T) {
+	runCase := func(trustProxy bool) *httptest.Server {
+		t.Helper()
+		dataDir := t.TempDir()
+		cfg := config.Config{
+			Env:                    "test",
+			ListenAddr:             "127.0.0.1:0",
+			DataDir:                dataDir,
+			LogLevel:               "error",
+			MaxConcurrentScans:     2,
+			MaxConcurrentFetches:   2,
+			MaxFetchesPerOrigin:    2,
+			RuleWorkers:            2,
+			HTTPTimeout:            5 * time.Second,
+			TotalTimeout:           15 * time.Second,
+			MaxResponseBytes:       1 << 20,
+			MaxRedirects:           3,
+			MaxNetworksPerSite:     5,
+			MaxAgentsPerNetwork:    50,
+			MaxGraphEdges:          200,
+			AllowNonLoopbackListen: true,
+			TrustProxy:             trustProxy,
+			AllowedHosts:           []string{"agenttrust-api.onrender.com"},
+			AllowedOrigins:         []string{"https://agenttrust.vercel.app"},
+			AccessPassword:         "proxy-pass",
+			EnableMCP:              true,
+			MCPRateLimitPerMinute:  2,
+			ProfileVersion:         "0.3",
+			LLMProvider:            "openai_compatible",
+			LLMTimeout:             5 * time.Second,
+		}
+		st, err := store.Open(dataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg := rules.DefaultRegistry()
+		hub := events.NewHub()
+		orch := scan.NewOrchestrator(cfg, st, fetch.NewClient(2, 1, nil), reg, hub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		mcpH := mcpserver.NewHandler(cfg, reg, orch)
+		srv := httpapi.NewServer(cfg, st, orch, reg, hub, mcpH, "tok", slog.New(slog.NewTextHandler(io.Discard, nil)))
+		ts := httptest.NewServer(srv.Handler())
+		t.Cleanup(func() {
+			orch.Shutdown(context.Background())
+			ts.Close()
+			_ = st.Close()
+		})
+		return ts
+	}
+
+	attemptUnlock := func(ts *httptest.Server, pw, xff string) int {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/unlock", strings.NewReader(`{"password":"`+pw+`"}`))
+		req.Host = "agenttrust-api.onrender.com"
+		req.Header.Set("Origin", "https://agenttrust.vercel.app")
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// With TrustProxy=true, rightmost proxy-appended IP cannot be bypassed via spoofed leftmost XFF entries.
+	tsProxy := runCase(true)
+	for i := 0; i < 10; i++ {
+		spoofedLeft := "203.0.113." + string(rune('1'+i))
+		if code := attemptUnlock(tsProxy, "wrong", spoofedLeft+", 198.51.100.10"); code != http.StatusUnauthorized {
+			t.Fatalf("trustProxy=true attempt %d expected 401, got %d", i, code)
+		}
+	}
+	if code := attemptUnlock(tsProxy, "wrong", "203.0.113.99, 198.51.100.10"); code != http.StatusTooManyRequests {
+		t.Fatalf("trustProxy=true expected 429 on 11th request for rightmost IP 198.51.100.10, got %d", code)
+	}
+	if code := attemptUnlock(tsProxy, "proxy-pass", "198.51.100.20"); code != http.StatusOK {
+		t.Fatalf("trustProxy=true expected distinct client 198.51.100.20 to still unlock (200), got %d", code)
+	}
+
+	// With TrustProxy=false, X-Forwarded-For is ignored so client header spoofing cannot evade lockout.
+	tsDirect := runCase(false)
+	for i := 0; i < 10; i++ {
+		if code := attemptUnlock(tsDirect, "wrong", "198.51.100."+string(rune('1'+i))); code != http.StatusUnauthorized {
+			t.Fatalf("trustProxy=false attempt %d expected 401, got %d", i, code)
+		}
+	}
+	if code := attemptUnlock(tsDirect, "wrong", "198.51.100.250"); code != http.StatusTooManyRequests {
+		t.Fatalf("trustProxy=false expected 429 ignoring X-Forwarded-For, got %d", code)
+	}
+
+	// /mcp rate limiter also isolates clients by rightmost XFF when TrustProxy=true.
+	callMCP := func(xff string) int {
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lookup_security_rule","arguments":{"rule_id":"AT-PUB-001"}}}`
+		req, _ := http.NewRequest(http.MethodPost, tsProxy.URL+"/mcp", strings.NewReader(body))
+		req.Host = "agenttrust-api.onrender.com"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("X-Forwarded-For", xff)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := callMCP("198.51.100.30"); code != http.StatusOK {
+		t.Fatalf("expected /mcp #1 200, got %d", code)
+	}
+	if code := callMCP("203.0.113.5, 198.51.100.30"); code != http.StatusOK {
+		t.Fatalf("expected /mcp #2 200, got %d", code)
+	}
+	if code := callMCP("203.0.113.9, 198.51.100.30"); code != http.StatusTooManyRequests {
+		t.Fatalf("expected /mcp #3 429 for 198.51.100.30, got %d", code)
+	}
+	if code := callMCP("198.51.100.31"); code != http.StatusOK {
+		t.Fatalf("expected distinct /mcp client 198.51.100.31 to succeed (200), got %d", code)
+	}
+}

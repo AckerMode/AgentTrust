@@ -236,3 +236,29 @@ func StripSensitiveHeaders(h http.Header) http.Header {
 	}
 	return out
 }
+
+// ClientIP extracts the caller IP for rate limiting. When trustProxy is true (behind a
+// single trusted reverse proxy such as Render), it uses the rightmost valid IP in X-Forwarded-For
+// (appended by the proxy, preventing left-side header spoofing) or X-Real-IP.
+func ClientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.TrimSpace(parts[i])
+				if ip := net.ParseIP(cand); ip != nil {
+					return ip.String()
+				}
+			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			if ip := net.ParseIP(xri); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
