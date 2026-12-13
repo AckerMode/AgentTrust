@@ -29,13 +29,13 @@ Built directly on the official **Open Agentic Web MVP specification** (`cognizan
 - **Backend:** Go 1.26 modular monolith, SQLite WAL (`modernc.org/sqlite`), Draft 2020-12 JSON Schema (`jsonschema/v6`), Official Go MCP SDK (`modelcontextprotocol/go-sdk`), SSRF-pinned `net/http` client.
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, `@xyflow/react` (React Flow), `recharts`, `lucide-react`, token-driven CSS system (`DESIGN-sap.md`).
 - **Open Agentic Web Compliance:** Official `cognizant-ai-labs/agentic-web` `build_network.mjs`, `check_partner.mjs`, `agentify-website` browser runtime, and `action-bridge.html`.
-- **Deployment:** Live HTTPS Docker deployment on Render (`https://agenttrust-api-vbtk.onrender.com` serving the React workbench, Go API, `/mcp`, and CORS-enabled Open Agentic Web artifacts + UptimeRobot on `/healthz`), with optional split Vercel support via `frontend/vercel.json`.
+- **Deployment:** Split HTTPS production deployment — Vercel (`https://agenttrust-livid.vercel.app` hosting the React 19 workbench + CORS-enabled Open Agentic Web node) + Render Go API-only container (`https://agenttrust-api-vbtk.onrender.com` serving `/api/v1/*`, `/mcp`, `/healthz` + UptimeRobot keep-alive).
 
 ## Live Links & Artifacts
-- **Live Open Agentic Web Workbench & Node:** `https://agenttrust-api-vbtk.onrender.com`
-- **Public Agent Manifest:** `https://agenttrust-api-vbtk.onrender.com/agent-manifest.json`
-- **Public Network Definition:** `https://agenttrust-api-vbtk.onrender.com/agenttrust.network.json`
-- **Public MCP Endpoint:** `https://agenttrust-api-vbtk.onrender.com/mcp`
+- **Live AgentTrust Workbench & Open Agentic Web Site (Vercel):** `https://agenttrust-livid.vercel.app`
+- **Public Agent Manifest:** `https://agenttrust-livid.vercel.app/agent-manifest.json`
+- **Public Network Definition:** `https://agenttrust-livid.vercel.app/agenttrust.network.json`
+- **Backend API & Public MCP Server (Render):** `https://agenttrust-api-vbtk.onrender.com` (`/mcp`, `/healthz`)
 - **Open Source Repository:** `https://github.com/AckerMode/AgentTrust`
 
 ## What's Next
