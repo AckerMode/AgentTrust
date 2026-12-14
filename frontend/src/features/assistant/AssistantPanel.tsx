@@ -10,8 +10,8 @@ const DEFAULT_PROFILE: ModelProfile = {
   baseUrl: 'http://127.0.0.1:11434/v1',
   model: '',
   apiKey: '',
-  timeoutSec: 60,
-  maxTokens: 1800,
+  timeoutSec: 120,
+  maxTokens: 1000,
   supportsToolCalling: false,
   supportsStructuredOutput: false,
 };
