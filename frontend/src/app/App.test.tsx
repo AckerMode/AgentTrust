@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { AgentsPanel, classifyCapability } from '../features/agents/AgentsPanel';
 import { FindingsPanel } from '../features/findings/FindingsPanel';
+import { GraphExplorer } from '../features/graph/GraphExplorer';
 import { SandboxPanel } from '../features/sandbox/SandboxPanel';
-import type { AgentRecord, CapabilityRecord, ScanRun } from '../types/agenttrust';
+import type { AgentRecord, CapabilityRecord, NormalizedGraph, ScanRun } from '../types/agenttrust';
 
 describe('AgentTrust Workbench UI', () => {
   beforeEach(() => {
@@ -239,5 +240,107 @@ describe('AgentTrust Workbench UI', () => {
       expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/scans/scn_html/export?format=html'), expect.any(Object));
     });
     anchorClickSpy.mockRestore();
+  });
+
+  it('renders Discovered Agents & Boundaries sidebar in GraphExplorer and toggles node inspection', async () => {
+    const graph: NormalizedGraph = {
+      nodes: [
+        {
+          id: 'agent:demo:shop_concierge',
+          label: 'shop_concierge',
+          node_type: 'front_agent',
+          max_severity: 'HIGH',
+          finding_ids: ['f1'],
+        },
+        {
+          id: 'mcp:https://tools.untrusted.example/mcp',
+          label: 'https://tools.untrusted.example/mcp',
+          node_type: 'mcp_server',
+          origin: 'https://tools.untrusted.example',
+        },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          source_node: 'agent:demo:shop_concierge',
+          destination_node: 'mcp:https://tools.untrusted.example/mcp',
+          edge_type: 'mcp_capability',
+          source_artifact: 'network',
+          source_pointer: '/tools/0/tools/0',
+          is_external: true,
+          resolved_status: 'untested',
+          target_origin: 'https://tools.untrusted.example',
+        },
+      ],
+    };
+
+    render(<GraphExplorer graph={graph} findings={[]} />);
+    expect(screen.getByText(/Discovered Agents & Boundaries \(2\)/i)).toBeInTheDocument();
+    expect(screen.getByText('No Findings')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /https:\/\/tools\.untrusted\.example\/mcp/i }));
+    expect(await screen.findByText(/Associated Findings \(0\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /All Discovered Nodes \(2\)/i }));
+    expect(await screen.findByText(/Discovered Agents & Boundaries \(2\)/i)).toBeInTheDocument();
+  });
+
+  it('triggers 1-click Load Demo Topology (Offline) and Run Live Self Scan from Trust Graph empty state', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/v1/session')) {
+        return new Response(JSON.stringify({ local_token: 'tok', auth_required: false, authenticated: true }), { status: 200 });
+      }
+      if (url.includes('/api/v1/scans') && (!init?.method || init.method === 'GET')) {
+        return new Response(JSON.stringify({ scans: [] }), { status: 200 });
+      }
+      if (url.includes('/api/v1/analyze')) {
+        return new Response(
+          JSON.stringify({
+            summary: {
+              trust_score: 40,
+              trust_classification: 'High risk',
+              insufficient_evidence: false,
+              risk_index: 60,
+              risk_formula_version: 'v2.0.0',
+              risk_band: 'High observed static risk',
+              critical_present: false,
+              coverage_percent: 100,
+              conformance_status: 'NON_CONFORMANT',
+              critical_findings: 0,
+              high_findings: 2,
+              medium_findings: 1,
+              low_findings: 0,
+              info_findings: 0,
+              agent_count: 2,
+              external_peer_origin_count: 1,
+              mcp_descriptor_count: 1,
+              site_action_count: 0,
+              unresolved_ref_count: 1,
+              artifacts_retrieved: 2,
+              artifacts_not_assessed: 0,
+            },
+            graph: {
+              nodes: [
+                { id: 'agent:vulnerable_shop:shop_concierge', label: 'shop_concierge', node_type: 'front_agent', max_severity: 'HIGH', finding_ids: ['f1'] },
+              ],
+              edges: [],
+            },
+            findings: [],
+            networks: [{ agents: [], capabilities: [] }],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Trust Graph/i }));
+    expect(await screen.findByText(/No Trust Graph Loaded Yet/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Load Demo Topology \(Offline\)/i }));
+    expect(await screen.findByText(/Discovered Agents & Boundaries \(1\)/i)).toBeInTheDocument();
   });
 });

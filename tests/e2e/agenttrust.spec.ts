@@ -146,7 +146,7 @@ test.describe('AgentTrust Full E2E Workbench, Ollama Mode B & Cross-Origin Inter
       }],
     };
     const callerHTML = `<!doctype html><html><head><meta charset="utf-8"><title>Caller Site</title>
-<link rel="stylesheet" href="./runtime/ui.css"></head><body>
+</head><body>
 <div id="caller-app"><div data-ns-slot="header"></div><div data-ns-slot="chat"></div><div data-ns-slot="agents"></div><div data-ns-slot="settings"></div></div>
 <script type="module">
 import { boot } from './runtime/index.js';

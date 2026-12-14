@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import {
   Background,
   Controls,
@@ -11,12 +12,16 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import { SeverityBadge } from '../../components/Badge';
+import { ScanEmptyState } from '../../components/ScanEmptyState';
 import { SearchInput } from '../../components/SearchInput';
 import type { Finding, GraphEdge, GraphNode, NormalizedGraph } from '../../types/agenttrust';
 
 interface Props {
   graph: NormalizedGraph | null;
   findings: Finding[];
+  onRunSelfScan?: () => void;
+  onLoadDemoTopology?: () => void;
+  busyAction?: 'self' | 'demo' | '';
 }
 
 const NODE_TYPE_LABELS: Record<string, string> = {
@@ -66,7 +71,13 @@ function AgentTrustFlowNode({ data }: NodeProps<Node<RfNodeData>>) {
 
 const nodeTypes = { agentTrustNode: AgentTrustFlowNode };
 
-export const GraphExplorer: React.FC<Props> = ({ graph, findings }) => {
+export const GraphExplorer: React.FC<Props> = ({
+  graph,
+  findings,
+  onRunSelfScan,
+  onLoadDemoTopology,
+  busyAction = '',
+}) => {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [riskFilter, setRiskFilter] = useState('');
@@ -90,12 +101,30 @@ export const GraphExplorer: React.FC<Props> = ({ graph, findings }) => {
 
   const filteredNodes = useMemo(() => {
     if (!graph) return [];
-    return graph.nodes.filter((n) => {
-      if (typeFilter && n.node_type !== typeFilter) return false;
-      if (riskFilter && n.max_severity !== riskFilter) return false;
-      if (search && !n.label.toLowerCase().includes(search.toLowerCase())) return false;
-      return true;
-    });
+    const order: Record<string, number> = {
+      front_agent: 0,
+      agent: 1,
+      helper_agent: 2,
+      local_tool: 3,
+      site_action: 4,
+      mcp_server: 5,
+      external_peer: 6,
+      external_tool: 7,
+      unresolved: 8,
+    };
+    return graph.nodes
+      .filter((n) => {
+        if (typeFilter && n.node_type !== typeFilter) return false;
+        if (riskFilter && n.max_severity !== riskFilter) return false;
+        if (search && !n.label.toLowerCase().includes(search.toLowerCase())) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const oa = order[a.node_type] ?? 99;
+        const ob = order[b.node_type] ?? 99;
+        if (oa !== ob) return oa - ob;
+        return a.label.localeCompare(b.label);
+      });
   }, [graph, typeFilter, riskFilter, search]);
 
   const visibleNodeIds = useMemo(() => new Set(filteredNodes.map((n) => n.id)), [filteredNodes]);
@@ -176,11 +205,36 @@ export const GraphExplorer: React.FC<Props> = ({ graph, findings }) => {
     return { byId, byRes };
   }, [findings]);
 
+  const topologySummary = useMemo(() => {
+    let agentCount = 0;
+    let boundaryCount = 0;
+    let unresolvedCount = 0;
+    for (const n of filteredNodes) {
+      if (n.node_type === 'front_agent' || n.node_type === 'agent' || n.node_type === 'helper_agent') {
+        agentCount += 1;
+      } else if (n.node_type === 'external_peer' || n.node_type === 'mcp_server' || n.node_type === 'external_tool') {
+        boundaryCount += 1;
+      } else if (n.node_type === 'unresolved') {
+        unresolvedCount += 1;
+      }
+    }
+    const edgeCountByNode = new Map<string, number>();
+    for (const e of filteredEdges) {
+      edgeCountByNode.set(e.source_node, (edgeCountByNode.get(e.source_node) || 0) + 1);
+      edgeCountByNode.set(e.destination_node, (edgeCountByNode.get(e.destination_node) || 0) + 1);
+    }
+    return { agentCount, boundaryCount, unresolvedCount, edgeCountByNode };
+  }, [filteredNodes, filteredEdges]);
+
   if (!graph || graph.nodes.length === 0) {
     return (
-      <div className="at-empty-state">
-        No graph extracted for the current scan. Select a completed scan to explore agents, tools, and boundaries.
-      </div>
+      <ScanEmptyState
+        title="No Trust Graph Loaded Yet"
+        description="No graph extracted for the current scan. Select a completed scan to explore agents, tools, and boundaries."
+        onRunSelfScan={onRunSelfScan}
+        onLoadDemoTopology={onLoadDemoTopology}
+        busyAction={busyAction}
+      />
     );
   }
 
@@ -255,9 +309,19 @@ export const GraphExplorer: React.FC<Props> = ({ graph, findings }) => {
         <div className="at-panel space-y-4">
           {selectedNode ? (
             <>
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => setSelectedNode(null)}
+                  className="at-btn-outline"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  All Discovered Nodes ({filteredNodes.length})
+                </button>
+              </div>
               <div>
                 <div className="at-meta-micro">{NODE_TYPE_LABELS[selectedNode.node_type] || selectedNode.node_type}</div>
-                <h3 className="at-subhead font-mono">{selectedNode.label}</h3>
+                <h3 className="at-subhead font-mono break-all">{selectedNode.label}</h3>
                 {selectedNode.origin && <div className="at-meta-micro">Origin: <code className="at-code-inline">{selectedNode.origin}</code></div>}
               </div>
               {selectedNode.description && <p className="at-list-item">{selectedNode.description}</p>}
@@ -310,6 +374,16 @@ export const GraphExplorer: React.FC<Props> = ({ graph, findings }) => {
             </>
           ) : selectedEdge ? (
             <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEdge(null)}
+                  className="at-btn-outline"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  All Discovered Nodes ({filteredNodes.length})
+                </button>
+              </div>
               <div className="at-meta-micro">Edge Declaration</div>
               <h3 className="at-subhead font-mono">{selectedEdge.edge_type}</h3>
               <div className="at-meta">Source: <code className="at-code-inline">{selectedEdge.source_node}</code></div>
@@ -321,8 +395,77 @@ export const GraphExplorer: React.FC<Props> = ({ graph, findings }) => {
               <div className="at-meta">Pointer: <code className="at-code-inline">{selectedEdge.source_pointer}</code></div>
             </div>
           ) : (
-            <div className="at-empty-state">
-              Click any agent, tool, MCP server, or external peer node in the Trust Graph to inspect its identity, schema, and linked findings.
+            <div className="space-y-3">
+              <div>
+                <h3 className="at-subhead">Discovered Agents &amp; Boundaries ({filteredNodes.length})</h3>
+                <p className="at-meta-micro mt-0.5">
+                  {filteredEdges.length} edges · {findings.length} findings · Click any node or edge to inspect
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="at-stat-card">
+                  <div className="at-meta-micro">Agents</div>
+                  <div className="font-mono font-bold text-base">{topologySummary.agentCount}</div>
+                </div>
+                <div className="at-stat-card">
+                  <div className="at-meta-micro">Ext / MCP</div>
+                  <div className="font-mono font-bold text-base">{topologySummary.boundaryCount}</div>
+                </div>
+                <div className="at-stat-card">
+                  <div className="at-meta-micro">Unresolved</div>
+                  <div className="font-mono font-bold text-base">{topologySummary.unresolvedCount}</div>
+                </div>
+              </div>
+
+              {filteredNodes.length === 0 ? (
+                <div className="at-empty-state space-y-3">
+                  <p className="at-meta">No nodes match the current filters.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setTypeFilter('');
+                      setRiskFilter('');
+                    }}
+                    className="at-btn-outline"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              ) : (
+                <div className="max-h-[380px] overflow-y-auto space-y-2 pr-1">
+                  {filteredNodes.map((n) => {
+                    const edgeCount = topologySummary.edgeCountByNode.get(n.id) || 0;
+                    const findingCount = n.finding_ids?.length || 0;
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedNode(n);
+                          setSelectedEdge(null);
+                        }}
+                        className="w-full text-left at-panel--chrome space-y-1 cursor-pointer hover:border-[var(--color-primary)]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-mono font-semibold text-xs break-all">{n.label}</span>
+                          {n.max_severity ? (
+                            <SeverityBadge severity={n.max_severity} />
+                          ) : (
+                            <span className="at-badge at-badge--safe shrink-0">No Findings</span>
+                          )}
+                        </div>
+                        <div className="at-meta-micro">
+                          {NODE_TYPE_LABELS[n.node_type] || n.node_type} · {edgeCount} {edgeCount === 1 ? 'link' : 'links'}
+                          {findingCount > 0 ? ` · ${findingCount} ${findingCount === 1 ? 'finding' : 'findings'}` : ''}
+                          {n.origin ? ` · ${n.origin}` : ''}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

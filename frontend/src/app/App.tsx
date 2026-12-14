@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api, apiUrl, ensureSessionToken, getStoredAuthToken, runBrowserCORSProbe, type SessionInfo } from '../api/client';
+import { DEMO_MANIFEST_JSON, DEMO_NETWORK_JSON, DEMO_TOPOLOGY_ORIGIN } from '../constants/demoTopology';
 import { ScanLauncher } from '../features/scans/ScanLauncher';
 import type {
   AgentRecord,
@@ -74,6 +75,7 @@ export function App() {
   const [authError, setAuthError] = useState('');
   const [uiError, setUiError] = useState('');
   const [unlocking, setUnlocking] = useState(false);
+  const [quickActionBusy, setQuickActionBusy] = useState<'self' | 'demo' | ''>('');
   const eventSourceRef = useRef<EventSource | null>(null);
   const [session, setSession] = useState<SessionInfo>({
     local_token: '',
@@ -165,7 +167,7 @@ export function App() {
     await initSession();
   }
 
-  function handleScanStarted(scanId: string) {
+  function handleScanStarted(scanId: string, opts?: { preserveTab?: boolean }) {
     eventSourceRef.current?.close();
     loadScanDetails(scanId);
     const authTok = getStoredAuthToken();
@@ -188,6 +190,7 @@ export function App() {
     es.addEventListener('scan_progress', onUpdate);
     es.addEventListener('scan_completed', async () => {
       closeStream();
+      setQuickActionBusy('');
       try {
         const { artifacts: arts } = await api.getArtifacts(scanId);
         const urls = arts.filter((a) => a.http_status === 200).map((a) => a.final_url || a.source_url);
@@ -199,21 +202,70 @@ export function App() {
         setUiError(err?.message || 'Browser CORS probe failed after scan completion.');
       }
       onUpdate();
-      setTab('findings');
+      if (!opts?.preserveTab) {
+        setTab('findings');
+      }
     });
     es.addEventListener('scan_failed', () => {
       onUpdate();
       closeStream();
-      setTab('findings');
+      setQuickActionBusy('');
+      if (!opts?.preserveTab) {
+        setTab('findings');
+      }
     });
     es.addEventListener('scan_cancelled', () => {
       onUpdate();
       closeStream();
+      setQuickActionBusy('');
     });
     es.onerror = () => {
       closeStream();
+      setQuickActionBusy('');
       onUpdate();
     };
+  }
+
+  async function handleRunSelfScan() {
+    if (typeof window === 'undefined') return;
+    setUiError('');
+    setQuickActionBusy('self');
+    try {
+      const res = await api.createScan({
+        target_url: `${window.location.origin}/agenttrust`,
+        mode: 'passive',
+        options: {
+          check_browser_cors: true,
+          fetch_peer_networks: false,
+          probe_mcp: false,
+          allow_insecure_http: window.location.protocol === 'http:',
+          retain_raw_artifacts: false,
+        },
+      });
+      handleScanStarted(res.scan_id, { preserveTab: true });
+    } catch (err: any) {
+      setQuickActionBusy('');
+      setUiError(err?.message || 'Failed to launch live self scan.');
+    }
+  }
+
+  async function handleLoadDemoTopology() {
+    setUiError('');
+    setQuickActionBusy('demo');
+    try {
+      const res = await api.analyzeStatic(DEMO_MANIFEST_JSON, DEMO_NETWORK_JSON, '', DEMO_TOPOLOGY_ORIGIN);
+      setActiveScan(null);
+      setStaticPreview({ label: 'Demo Topology (Offline DemoVulnerableShop)', summary: res.summary });
+      setAgents((res.networks || []).flatMap((n) => n.agents || []));
+      setCapabilities((res.networks || []).flatMap((n) => n.capabilities || []));
+      setFindings(res.findings || []);
+      setGraph(res.graph);
+      setArtifacts([]);
+    } catch (err: any) {
+      setUiError(err?.message || 'Failed to load offline demo topology.');
+    } finally {
+      setQuickActionBusy('');
+    }
   }
 
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
@@ -362,6 +414,9 @@ export function App() {
                       capabilities={capabilities}
                       edges={graph?.edges || []}
                       findings={findings}
+                      onRunSelfScan={handleRunSelfScan}
+                      onLoadDemoTopology={handleLoadDemoTopology}
+                      busyAction={quickActionBusy}
                     />
                   )}
                   {tab === 'findings' && (
@@ -378,9 +433,20 @@ export function App() {
                         await loadScanDetails(activeScan.id);
                         await refreshScans();
                       }}
+                      onRunSelfScan={handleRunSelfScan}
+                      onLoadDemoTopology={handleLoadDemoTopology}
+                      busyAction={quickActionBusy}
                     />
                   )}
-                  {tab === 'graph' && <GraphExplorer graph={graph} findings={findings} />}
+                  {tab === 'graph' && (
+                    <GraphExplorer
+                      graph={graph}
+                      findings={findings}
+                      onRunSelfScan={handleRunSelfScan}
+                      onLoadDemoTopology={handleLoadDemoTopology}
+                      busyAction={quickActionBusy}
+                    />
+                  )}
                   {tab === 'policy' && <PolicyLab activeScanId={activeScan?.id} />}
                   {tab === 'sandbox' && <SandboxPanel />}
                   {tab === 'compare' && <ScanComparison scans={scans} />}

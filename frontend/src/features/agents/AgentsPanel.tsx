@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Bot, Cpu, Lock, ShieldAlert, Wrench } from 'lucide-react';
 import { SeverityBadge } from '../../components/Badge';
+import { ScanEmptyState } from '../../components/ScanEmptyState';
 import { SearchInput } from '../../components/SearchInput';
 import type { AgentRecord, CapabilityRecord, Finding, GraphEdge, ScanRun } from '../../types/agenttrust';
 
@@ -11,6 +12,9 @@ interface Props {
   capabilities: CapabilityRecord[];
   edges: GraphEdge[];
   findings: Finding[];
+  onRunSelfScan?: () => void;
+  onLoadDemoTopology?: () => void;
+  busyAction?: 'self' | 'demo' | '';
 }
 
 export function classifyCapability(cap: CapabilityRecord): string {
@@ -44,6 +48,9 @@ export const AgentsPanel: React.FC<Props> = ({
   capabilities,
   edges,
   findings,
+  onRunSelfScan,
+  onLoadDemoTopology,
+  busyAction = '',
 }) => {
   const [search, setSearch] = useState('');
   const [frontOnly, setFrontOnly] = useState(false);
@@ -98,9 +105,13 @@ export const AgentsPanel: React.FC<Props> = ({
 
   if (!scan && !staticLabel) {
     return (
-      <div className="at-empty-state">
-        Select or run a scan to inspect agent identities, declared capabilities, instructions, and input schemas.
-      </div>
+      <ScanEmptyState
+        title="No Agents Loaded Yet"
+        description="Select or run a scan to inspect agent identities, declared capabilities, instructions, and input schemas."
+        onRunSelfScan={onRunSelfScan}
+        onLoadDemoTopology={onLoadDemoTopology}
+        busyAction={busyAction}
+      />
     );
   }
 

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertOctagon, Copy, Download } from 'lucide-react';
 import { api } from '../../api/client';
 import { ConformanceBadge, SeverityBadge, TrustBadge } from '../../components/Badge';
+import { ScanEmptyState } from '../../components/ScanEmptyState';
 import { SearchInput } from '../../components/SearchInput';
 import type { Artifact, Finding, GraphEdge, ScanRun, ScanSummary } from '../../types/agenttrust';
 
@@ -13,6 +14,9 @@ interface Props {
   artifacts: Artifact[];
   edges?: GraphEdge[];
   onExpandPeer?: (peerUrl: string, allowInsecureHttp: boolean) => Promise<void>;
+  onRunSelfScan?: () => void;
+  onLoadDemoTopology?: () => void;
+  busyAction?: 'self' | 'demo' | '';
 }
 
 type ReportSubTab = 'findings' | 'artifacts' | 'raw';
@@ -25,6 +29,9 @@ export const FindingsPanel: React.FC<Props> = ({
   artifacts,
   edges = [],
   onExpandPeer,
+  onRunSelfScan,
+  onLoadDemoTopology,
+  busyAction = '',
 }) => {
   const [subTab, setSubTab] = useState<ReportSubTab>('findings');
   const [sevFilter, setSevFilter] = useState('');
@@ -79,9 +86,13 @@ export const FindingsPanel: React.FC<Props> = ({
 
   if (!scan && !staticSummary) {
     return (
-      <div className="at-empty-state">
-        Select or run a scan to inspect deterministic findings, Trust Score category breakdown, artifacts, and reports.
-      </div>
+      <ScanEmptyState
+        title="No Scan Report Loaded Yet"
+        description="Select or run a scan to inspect deterministic findings, Trust Score category breakdown, artifacts, and reports."
+        onRunSelfScan={onRunSelfScan}
+        onLoadDemoTopology={onLoadDemoTopology}
+        busyAction={busyAction}
+      />
     );
   }
 

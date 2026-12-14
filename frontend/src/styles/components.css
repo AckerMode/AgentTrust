@@ -3,6 +3,7 @@
 /* Application Shell & Two-Storey Chrome */
 .at-app-shell {
   min-height: 100vh;
+  width: 100%;
   max-width: 100vw;
   overflow-x: clip;
   display: flex;
@@ -13,7 +14,18 @@
   letter-spacing: 0;
 }
 
+.at-app-shell > header,
+.at-app-shell > main,
+.at-app-shell > footer {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .at-chrome-bar {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: var(--chrome-height);
   background-color: var(--color-chrome);
   color: var(--color-ink-nav);
@@ -30,8 +42,16 @@
   max-width: var(--container-max);
   margin-left: auto;
   margin-right: auto;
-  padding-left: var(--space-giant);
-  padding-right: var(--space-giant);
+  padding-left: var(--space-wide);
+  padding-right: var(--space-wide);
+}
+
+@media (min-width: 640px) {
+  .at-chrome-inner,
+  .at-container {
+    padding-left: var(--space-giant);
+    padding-right: var(--space-giant);
+  }
 }
 
 .at-brand-title {
@@ -60,16 +80,17 @@
 
 .at-tab-list {
   display: flex;
-  flex-wrap: nowrap;
-  gap: var(--space-sm);
+  flex-wrap: wrap;
+  gap: 0 var(--space-xs);
+  min-width: 0;
 }
 
 .at-tab {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 6px;
   min-height: var(--tab-rail-height);
-  padding: 0 var(--space-xl);
+  padding: 0 var(--space-lg);
   font-size: var(--text-caption-size);
   line-height: var(--text-caption-lh);
   font-weight: 400;
@@ -138,6 +159,9 @@
 }
 
 .at-footer {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   margin-top: auto;
   background-color: var(--color-band);
   color: var(--color-ink-nav);
@@ -192,6 +216,7 @@
   color: var(--color-primary);
   font-weight: 400;
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .at-link:hover {
@@ -432,6 +457,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 2px 8px;
   font-size: var(--text-micro-size);
   font-weight: 600;

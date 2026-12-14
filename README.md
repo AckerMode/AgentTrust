@@ -6,6 +6,12 @@ It lets developers inspect an agentic website before trusting or linking its pub
 - **What it can detect:** Missing/malformed `agent-manifest.json` or network definitions, Neuro SAN Draft 2020-12 schema violations, unresolved internal/peer references, delegation cycles, broad peer policies (`*`), cross-boundary `sly_data` private-context forwarding, exposed credential patterns (redacted + fingerprinted), missing finite execution limits, missing CORS headers, and structural drift across scans.
 - **What it cannot detect / prove:** Static scanning does not execute third-party agent code, does not prove trustworthiness or runtime enforcement, and heuristic instruction checks require human review. See [limitations.md](docs/limitations.md).
 
+## Live Deployment (Vercel + Render)
+- **Live Workbench & Open Agentic Web Node (Vercel):** https://agenttrust-livid.vercel.app
+- **Public Agent Manifest:** https://agenttrust-livid.vercel.app/agent-manifest.json
+- **Public Network Definition:** https://agenttrust-livid.vercel.app/agenttrust.network.json
+- **Backend API & Public MCP Server (Render):** https://agenttrust-api-vbtk.onrender.com (`/api/v1/*`, `/mcp`, `/healthz`)
+
 ## Architecture Overview
 - **Backend (`cmd/agenttrust`, `internal/*`):** Pure-Go modular monolith (`Go 1.26+`), `net/http` standard library router, SQLite persistence (`modernc.org/sqlite` with WAL + foreign keys), SSRF-resistant pinned HTTP fetcher, Draft 2020-12 JSON Schema validator (`santhosh-tekuri/jsonschema/v6`), deterministic 42-rule engine, Trust Score engine (`v2.0.0`, `100` → `0` across 6 weighted categories), policy simulator, structural diff engine, JSON/Markdown/HTML exporter, and official Go MCP SDK (`/mcp`).
 - **Frontend (`frontend/`):** React 19 + TypeScript + Vite + Tailwind CSS v4 with strict token-driven styling (`tokens.css` / `components.css` from `DESIGN-sap.md`), Overview telemetry (`recharts`), Agent Identity & Capability Inspector, Findings Workbench, React Flow Trust Graph (`@xyflow/react`), Policy Lab, Interactive Official-Runtime Sandbox, Scan Comparison, and optional BYOK OpenAI-compatible/Gemini AI explanation panel.
@@ -22,7 +28,7 @@ Requirements: Go 1.26+, Node.js 22+, npm, Git. No Linux terminal, Docker, WSL2, 
 .\scripts\build.ps1
 
 # Stage & build split Vercel frontend bundle (with open-agentic static artifacts)
-.\scripts\build-vercel.ps1 -BackendUrl https://<your-render-service>.onrender.com
+.\scripts\build-vercel.ps1 -BackendUrl https://agenttrust-api-vbtk.onrender.com
 
 # Run backend, frontend, and optional E2E tests
 .\scripts\test.ps1
