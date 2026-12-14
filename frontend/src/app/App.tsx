@@ -442,6 +442,8 @@ export function App() {
                     <GraphExplorer
                       graph={graph}
                       findings={findings}
+                      scan={activeScan}
+                      staticSummary={staticPreview?.summary}
                       onRunSelfScan={handleRunSelfScan}
                       onLoadDemoTopology={handleLoadDemoTopology}
                       busyAction={quickActionBusy}

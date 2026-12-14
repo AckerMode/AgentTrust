@@ -104,6 +104,34 @@
   --chrome-height: 60px;
   --tab-rail-height: 44px;
   --container-max: 1280px;
+
+  /* Dark Command-Center Topology System (DESIGN.md §2) */
+  --topo-bg-deep: #08101e;
+  --topo-bg-radial: #11223d;
+  --topo-bg-canvas: #0a1426;
+  --topo-bg-panel: #0d192e;
+  --topo-bg-row: #11203a;
+  --topo-bg-row-hover: #162949;
+  --topo-bg-overlay: rgba(8, 16, 30, 0.85);
+  --topo-grid-line: #152847;
+  --topo-border: #1f375c;
+  --topo-border-bright: #2d4f82;
+  --topo-ink: #eef4fc;
+  --topo-ink-muted: #8ea7c7;
+  --topo-ink-subtle: #5d7698;
+  --topo-safe: #22c55e;
+  --topo-safe-fill: #0b291f;
+  --topo-safe-glow: rgba(34, 197, 94, 0.42);
+  --topo-warn: #f59e0b;
+  --topo-warn-fill: #2b200b;
+  --topo-warn-glow: rgba(245, 158, 11, 0.42);
+  --topo-critical: #ef4444;
+  --topo-critical-fill: #2d1118;
+  --topo-critical-glow: rgba(239, 68, 68, 0.45);
+  --topo-flow: #38bdf8;
+  --topo-flow-bright: #60a5fa;
+  --topo-flow-glow: rgba(56, 189, 248, 0.45);
+  --topo-edge-secondary: #cbd5e1;
 }
 
 @theme {

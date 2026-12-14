@@ -276,7 +276,7 @@ describe('AgentTrust Workbench UI', () => {
 
     render(<GraphExplorer graph={graph} findings={[]} />);
     expect(screen.getByText(/Discovered Agents & Boundaries \(2\)/i)).toBeInTheDocument();
-    expect(screen.getByText('No Findings')).toBeInTheDocument();
+    expect(screen.getAllByText('Healthy').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: /https:\/\/tools\.untrusted\.example\/mcp/i }));
     expect(await screen.findByText(/Associated Findings \(0\)/i)).toBeInTheDocument();
