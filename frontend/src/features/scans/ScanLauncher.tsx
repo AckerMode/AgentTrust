@@ -23,6 +23,7 @@ interface Props {
   onScanStarted: (scanId: string) => void;
   onSelectScan: (scanId: string) => void;
   onRefreshScans: () => void;
+  onScanDeleted?: (scanId: string) => void;
   onStaticResult: (res: {
     summary: ScanSummary;
     graph: NormalizedGraph;
@@ -68,6 +69,7 @@ export const ScanLauncher: React.FC<Props> = ({
   onScanStarted,
   onSelectScan,
   onRefreshScans,
+  onScanDeleted,
   onStaticResult,
 }) => {
   const [urlInput, setUrlInput] = useState('');
@@ -75,6 +77,9 @@ export const ScanLauncher: React.FC<Props> = ({
   const [retainRaw, setRetainRaw] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [analyzingStatic, setAnalyzingStatic] = useState(false);
+  const [probingScanId, setProbingScanId] = useState('');
+  const [deletingScanId, setDeletingScanId] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [originFilter, setOriginFilter] = useState('');
   const [bandFilter, setBandFilter] = useState('');
@@ -198,29 +203,46 @@ export const ScanLauncher: React.FC<Props> = ({
   }
 
   async function handleDelete(id: string) {
+    setErrMsg('');
+    setDeletingScanId(id);
     try {
       await api.deleteScan(id);
-      onRefreshScans();
+      if (onScanDeleted) onScanDeleted(id);
+      else onRefreshScans();
     } catch (err: any) {
       setErrMsg(err?.message || 'Delete failed');
+    } finally {
+      setDeletingScanId('');
     }
   }
 
   async function handleBrowserProbe(scanId: string) {
+    setErrMsg('');
+    setProbingScanId(scanId);
     try {
       const { artifacts } = await api.getArtifacts(scanId);
       const urls = artifacts.filter((a) => a.http_status === 200).map((a) => a.final_url || a.source_url);
-      if (urls.length === 0) return;
+      if (urls.length === 0) {
+        setErrMsg(`No HTTP 200 artifacts recorded for scan ${scanId} to probe.`);
+        return;
+      }
       const results = await runBrowserCORSProbe(urls);
       await api.submitBrowserProbe(scanId, results);
       onRefreshScans();
     } catch (err: any) {
       setErrMsg(err?.message || 'Browser CORS probe failed');
+    } finally {
+      setProbingScanId('');
     }
   }
 
   async function handleAnalyzeStatic() {
     setErrMsg('');
+    if (!manText.trim() || !netText.trim()) {
+      setErrMsg('Both agent-manifest.json and Resolved Network JSON are required for offline analysis.');
+      return;
+    }
+    setAnalyzingStatic(true);
     try {
       const res = await api.analyzeStatic(manText, netText, linksText, DEMO_TOPOLOGY_ORIGIN);
       const agents = (res.networks || []).flatMap((n) => n.agents || []);
@@ -235,6 +257,8 @@ export const ScanLauncher: React.FC<Props> = ({
       });
     } catch (err: any) {
       setErrMsg(err?.message || 'Static analysis failed');
+    } finally {
+      setAnalyzingStatic(false);
     }
   }
 
@@ -451,8 +475,8 @@ export const ScanLauncher: React.FC<Props> = ({
                 className="at-textarea font-mono"
               />
             </div>
-            <button type="button" onClick={handleAnalyzeStatic} className="at-btn-primary">
-              Run Deterministic Offline Analysis
+            <button type="button" disabled={analyzingStatic} onClick={handleAnalyzeStatic} className="at-btn-primary">
+              {analyzingStatic ? 'Analyzing...' : 'Run Deterministic Offline Analysis'}
             </button>
           </div>
         )}
@@ -537,18 +561,20 @@ export const ScanLauncher: React.FC<Props> = ({
                     <td className="text-right space-x-2 whitespace-nowrap">
                       <button
                         type="button"
+                        disabled={probingScanId === s.id}
                         onClick={() => handleBrowserProbe(s.id)}
                         title="Run live browser-side CORS probe from this origin"
                         className="at-btn-outline"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        CORS Probe
+                        {probingScanId === s.id ? 'Probing...' : 'CORS Probe'}
                       </button>
                       <button type="button" onClick={() => onSelectScan(s.id)} className="at-btn-primary">
                         Open
                       </button>
                       <button
                         type="button"
+                        disabled={deletingScanId === s.id}
                         onClick={() => handleDelete(s.id)}
                         aria-label={`Delete scan ${s.id}`}
                         className="at-btn-danger"

@@ -190,105 +190,151 @@ func (s *Store) SaveScanResults(
 		}
 	}
 
-	for _, a := range artifacts {
-		corsJSON, _ := json.Marshal(a.CORSHeaders)
-		chainJSON, _ := json.Marshal(a.RedirectChain)
-		tlsJSON, _ := json.Marshal(a.TLSInfo)
-		rawBody := ""
-		if run.RetainRawArtifacts {
-			rawBody = a.RawBody
-		}
-		if _, err := tx.ExecContext(ctx, `
+	if len(artifacts) > 0 {
+		artStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO scan_artifacts (
 				id, scan_id, artifact_type, source_url, final_url, content_sha256, content_type,
 				byte_length, http_status, cors_status, cors_headers_json, etag, last_modified,
 				redirect_chain_json, tls_info_json, duration_ms, retrieved_at, normalized_json, raw_body
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			a.ID, run.ID, a.ArtifactType, a.SourceURL, a.FinalURL, a.ContentSHA256, a.ContentType,
-			a.ByteLength, a.HTTPStatus, a.CORSStatus, string(corsJSON), a.ETag, a.LastModified,
-			string(chainJSON), string(tlsJSON), a.DurationMs, a.RetrievedAt.UTC().Format(time.RFC3339Nano),
-			a.NormalizedJSON, rawBody,
-		); err != nil {
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
 			return err
+		}
+		defer artStmt.Close()
+		for _, a := range artifacts {
+			corsJSON, _ := json.Marshal(a.CORSHeaders)
+			chainJSON, _ := json.Marshal(a.RedirectChain)
+			tlsJSON, _ := json.Marshal(a.TLSInfo)
+			rawBody := ""
+			if run.RetainRawArtifacts {
+				rawBody = a.RawBody
+			}
+			if _, err := artStmt.ExecContext(ctx,
+				a.ID, run.ID, a.ArtifactType, a.SourceURL, a.FinalURL, a.ContentSHA256, a.ContentType,
+				a.ByteLength, a.HTTPStatus, a.CORSStatus, string(corsJSON), a.ETag, a.LastModified,
+				string(chainJSON), string(tlsJSON), a.DurationMs, a.RetrievedAt.UTC().Format(time.RFC3339Nano),
+				a.NormalizedJSON, rawBody,
+			); err != nil {
+				return err
+			}
 		}
 	}
 
-	for _, n := range nets {
-		if _, err := tx.ExecContext(ctx, `
+	if len(nets) > 0 {
+		netStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO scan_networks (id, scan_id, network_name, front_agent, source_artifact_id, metadata_json)
-			VALUES (?, ?, ?, ?, ?, ?)`,
-			run.ID+":"+n.Name, run.ID, n.Name, n.FrontAgent, n.SourceArtifactID, n.MetadataJSON,
-		); err != nil {
+			VALUES (?, ?, ?, ?, ?, ?)`)
+		if err != nil {
 			return err
 		}
-		for _, ag := range n.Agents {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO scan_agents (
-					id, scan_id, network_name, agent_name, is_front_agent, node_type, description,
-					instruction_hash, instruction_redacted, function_schema_json, metadata_json
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				ag.ID, run.ID, n.Name, ag.AgentName, boolInt(ag.IsFrontAgent), ag.NodeType, ag.Description,
-				ag.InstructionHash, ag.InstructionRedacted, ag.FunctionSchemaJSON, ag.MetadataJSON,
+		defer netStmt.Close()
+		agStmt, err := tx.PrepareContext(ctx, `
+			INSERT INTO scan_agents (
+				id, scan_id, network_name, agent_name, is_front_agent, node_type, description,
+				instruction_hash, instruction_redacted, function_schema_json, metadata_json
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer agStmt.Close()
+		capStmt, err := tx.PrepareContext(ctx, `
+			INSERT INTO scan_capabilities (
+				id, scan_id, agent_name, capability_name, capability_type, endpoint_origin, effect, schema_json, metadata_json
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer capStmt.Close()
+
+		for _, n := range nets {
+			if _, err := netStmt.ExecContext(ctx,
+				run.ID+":"+n.Name, run.ID, n.Name, n.FrontAgent, n.SourceArtifactID, n.MetadataJSON,
 			); err != nil {
 				return err
 			}
-		}
-		for _, capItem := range n.Capabilities {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO scan_capabilities (
-					id, scan_id, agent_name, capability_name, capability_type, endpoint_origin, effect, schema_json, metadata_json
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				capItem.ID, run.ID, capItem.AgentName, capItem.CapabilityName, capItem.CapabilityType,
-				capItem.EndpointOrigin, capItem.Effect, capItem.SchemaJSON, capItem.MetadataJSON,
-			); err != nil {
-				return err
+			for _, ag := range n.Agents {
+				if _, err := agStmt.ExecContext(ctx,
+					ag.ID, run.ID, n.Name, ag.AgentName, boolInt(ag.IsFrontAgent), ag.NodeType, ag.Description,
+					ag.InstructionHash, ag.InstructionRedacted, ag.FunctionSchemaJSON, ag.MetadataJSON,
+				); err != nil {
+					return err
+				}
+			}
+			for _, capItem := range n.Capabilities {
+				if _, err := capStmt.ExecContext(ctx,
+					capItem.ID, run.ID, capItem.AgentName, capItem.CapabilityName, capItem.CapabilityType,
+					capItem.EndpointOrigin, capItem.Effect, capItem.SchemaJSON, capItem.MetadataJSON,
+				); err != nil {
+					return err
+				}
 			}
 		}
 	}
 
-	for _, e := range graph.Edges {
-		metaJSON := e.MetadataJSON
-		if metaJSON == "" {
-			b, _ := json.Marshal(map[string]any{"source_artifact": e.SourceArtifact, "capability": e.Capability, "is_external": e.IsExternal, "target_origin": e.TargetOrigin})
-			metaJSON = string(b)
-		}
-		if _, err := tx.ExecContext(ctx, `
+	if len(graph.Edges) > 0 {
+		edgeStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO scan_edges (
 				id, scan_id, source_node, destination_node, edge_type, source_artifact, source_pointer,
 				capability, is_external, resolved_status, target_origin, metadata_json
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			e.ID, run.ID, e.SourceNode, e.DestinationNode, e.EdgeType, e.SourceArtifact, e.SourcePointer,
-			e.Capability, boolInt(e.IsExternal), e.ResolvedStatus, e.TargetOrigin, metaJSON,
-		); err != nil {
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
 			return err
+		}
+		defer edgeStmt.Close()
+		for _, e := range graph.Edges {
+			metaJSON := e.MetadataJSON
+			if metaJSON == "" {
+				b, _ := json.Marshal(map[string]any{"source_artifact": e.SourceArtifact, "capability": e.Capability, "is_external": e.IsExternal, "target_origin": e.TargetOrigin})
+				metaJSON = string(b)
+			}
+			if _, err := edgeStmt.ExecContext(ctx,
+				e.ID, run.ID, e.SourceNode, e.DestinationNode, e.EdgeType, e.SourceArtifact, e.SourcePointer,
+				e.Capability, boolInt(e.IsExternal), e.ResolvedStatus, e.TargetOrigin, metaJSON,
+			); err != nil {
+				return err
+			}
 		}
 	}
 
-	for _, f := range findings {
-		owaspJSON, _ := json.Marshal(f.OWASPMappings)
-		if _, err := tx.ExecContext(ctx, `
+	if len(findings) > 0 {
+		fStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO scan_findings (
 				id, scan_id, rule_id, rule_version, category, title, severity, confidence, status,
 				affected_resource, source_artifact_id, artifact_url, artifact_hash, json_pointer,
 				evidence_redacted, explanation, potential_impact, preconditions, recommendation,
 				owasp_mappings_json, assessment_kind, exposure_multiplier, points, dedup_key
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			f.ID, run.ID, f.RuleID, f.RuleVersion, f.Category, f.Title, string(f.Severity), string(f.Confidence), f.Status,
-			f.AffectedResource, f.SourceArtifactID, f.ArtifactURL, f.ArtifactHash, f.JSONPointer,
-			f.EvidenceRedacted, f.Explanation, f.PotentialImpact, f.Preconditions, f.Recommendation,
-			string(owaspJSON), f.AssessmentKind, f.ExposureMultiplier, f.Points, f.DedupKey,
-		); err != nil {
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
 			return err
+		}
+		defer fStmt.Close()
+		for _, f := range findings {
+			owaspJSON, _ := json.Marshal(f.OWASPMappings)
+			if _, err := fStmt.ExecContext(ctx,
+				f.ID, run.ID, f.RuleID, f.RuleVersion, f.Category, f.Title, string(f.Severity), string(f.Confidence), f.Status,
+				f.AffectedResource, f.SourceArtifactID, f.ArtifactURL, f.ArtifactHash, f.JSONPointer,
+				f.EvidenceRedacted, f.Explanation, f.PotentialImpact, f.Preconditions, f.Recommendation,
+				string(owaspJSON), f.AssessmentKind, f.ExposureMultiplier, f.Points, f.DedupKey,
+			); err != nil {
+				return err
+			}
 		}
 	}
 
-	for _, rr := range ruleResults {
-		if _, err := tx.ExecContext(ctx, `
+	if len(ruleResults) > 0 {
+		rrStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO scan_rule_results (id, scan_id, rule_id, rule_version, outcome, reason)
-			VALUES (?, ?, ?, ?, ?, ?)`,
-			rr.ID, run.ID, rr.RuleID, rr.RuleVersion, string(rr.Outcome), rr.Reason,
-		); err != nil {
+			VALUES (?, ?, ?, ?, ?, ?)`)
+		if err != nil {
 			return err
+		}
+		defer rrStmt.Close()
+		for _, rr := range ruleResults {
+			if _, err := rrStmt.ExecContext(ctx,
+				rr.ID, run.ID, rr.RuleID, rr.RuleVersion, string(rr.Outcome), rr.Reason,
+			); err != nil {
+				return err
+			}
 		}
 	}
 

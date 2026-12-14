@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -67,5 +68,69 @@ func TestStore_LifecycleAndCascadeDelete(t *testing.T) {
 	}
 	if arts, _ := st.ListArtifacts(ctx, "scn_1"); len(arts) != 0 {
 		t.Fatal("expected cascade delete on artifacts")
+	}
+}
+
+func BenchmarkSaveScanResults(b *testing.B) {
+	st, err := Open(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer st.Close()
+
+	ctx := context.Background()
+	now := time.Now().UTC()
+	run := model.ScanRun{
+		ID: "scn_bench", TargetURL: "https://bench.example/net", TargetOrigin: "https://bench.example",
+		NetworkName: "net", ProfileVersion: "0.3", ScannerVersion: "0.3.0",
+		Mode: "passive", Status: model.StatusCompleted, CreatedAt: now,
+		Summary: &model.ScanSummary{TrustScore: 85, ConformanceStatus: model.ConfConformant},
+	}
+	if err := st.CreateScan(ctx, run); err != nil {
+		b.Fatal(err)
+	}
+
+	var agents []model.Agent
+	var caps []model.Capability
+	var edges []model.GraphEdge
+	var findings []model.Finding
+	var rrs []model.RuleResult
+	for i := 0; i < 20; i++ {
+		agents = append(agents, model.Agent{
+			ID: fmt.Sprintf("ag_%d", i), ScanID: run.ID, NetworkName: "net", AgentName: fmt.Sprintf("agent_%d", i),
+			NodeType: "helper_agent", Description: "bench",
+		})
+		caps = append(caps, model.Capability{
+			ID: fmt.Sprintf("cap_%d", i), ScanID: run.ID, AgentName: fmt.Sprintf("agent_%d", i),
+			CapabilityName: fmt.Sprintf("tool_%d", i), CapabilityType: "local_tool",
+		})
+		edges = append(edges, model.GraphEdge{
+			ID: fmt.Sprintf("edge_%d", i), ScanID: run.ID, SourceNode: "agent:net:agent_0",
+			DestinationNode: fmt.Sprintf("agent:net:agent_%d", i), EdgeType: "internal_delegation", ResolvedStatus: "verified",
+		})
+		findings = append(findings, model.Finding{
+			ID: fmt.Sprintf("f_%d", i), ScanID: run.ID, RuleID: "AT-CAP-002", RuleVersion: "1.0.0",
+			Category: "CAPABILITIES", Title: "Bench", Severity: model.SevMedium, Confidence: model.ConfLikely,
+			Status: "OPEN", DedupKey: fmt.Sprintf("dk_%d", i),
+		})
+	}
+	for i := 0; i < 42; i++ {
+		rrs = append(rrs, model.RuleResult{
+			ID: fmt.Sprintf("rr_%d", i), ScanID: run.ID, RuleID: fmt.Sprintf("AT-R-%03d", i),
+			RuleVersion: "1.0.0", Outcome: model.OutcomePass,
+		})
+	}
+	arts := []model.Artifact{{
+		ID: "art_1", ScanID: run.ID, ArtifactType: "manifest", SourceURL: "https://bench.example/agent-manifest.json",
+		HTTPStatus: 200, RetrievedAt: now,
+	}}
+	nets := []model.AgentNetwork{{Name: "net", FrontAgent: "agent_0", Agents: agents, Capabilities: caps}}
+	gr := model.NormalizedGraph{Edges: edges}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := st.SaveScanResults(ctx, run, arts, nets, gr, findings, rrs); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

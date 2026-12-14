@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, Cpu, Lock, ShieldAlert, Wrench } from 'lucide-react';
 import { SeverityBadge } from '../../components/Badge';
 import { ScanEmptyState } from '../../components/ScanEmptyState';
@@ -56,6 +56,10 @@ export const AgentsPanel: React.FC<Props> = ({
   const [frontOnly, setFrontOnly] = useState(false);
   const [capClassFilter, setCapClassFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string>('');
+
+  useEffect(() => {
+    setSelectedId('');
+  }, [scan?.id, staticLabel]);
 
   const capsByAgent = useMemo(() => {
     const m = new Map<string, (CapabilityRecord & { categoryLabel: string })[]>();
@@ -116,13 +120,21 @@ export const AgentsPanel: React.FC<Props> = ({
   }
 
   const selectedCaps = selectedAgent ? capsByAgent.get(selectedAgent.agent_name) || [] : [];
-  const selectedFindings = selectedAgent ? findingsByAgent.get(selectedAgent.agent_name) || [] : [];
+  const selectedAgentNodeId = selectedAgent ? `agent:${selectedAgent.network_name}:${selectedAgent.agent_name}` : '';
+  const selectedFindings = useMemo(() => {
+    if (!selectedAgent) return [];
+    const seen = new Set<string>();
+    const out: Finding[] = [];
+    for (const f of [...(findingsByAgent.get(selectedAgent.agent_name) || []), ...(findingsByAgent.get(selectedAgentNodeId) || [])]) {
+      if (!seen.has(f.id)) {
+        seen.add(f.id);
+        out.push(f);
+      }
+    }
+    return out;
+  }, [selectedAgent, selectedAgentNodeId, findingsByAgent]);
   const selectedEdges = selectedAgent
-    ? edges.filter(
-        (e) =>
-          e.source_node === `agent:${selectedAgent.network_name}:${selectedAgent.agent_name}` ||
-          e.destination_node === `agent:${selectedAgent.network_name}:${selectedAgent.agent_name}`
-      )
+    ? edges.filter((e) => e.source_node === selectedAgentNodeId || e.destination_node === selectedAgentNodeId)
     : [];
 
   let parsedMeta: Record<string, any> = {};
@@ -285,11 +297,20 @@ export const AgentsPanel: React.FC<Props> = ({
                         <p className="at-meta">No edges connected.</p>
                       ) : (
                         <ul className="space-y-1">
-                          {selectedEdges.map((e) => (
-                            <li key={e.id} className="at-meta-micro">
-                              <code className="at-code-inline">{e.edge_type}</code> → <code className="at-code-inline">{e.destination_node}</code> ({e.resolved_status})
-                            </li>
-                          ))}
+                          {selectedEdges.map((e) => {
+                            const incoming = e.destination_node === selectedAgentNodeId && e.source_node !== selectedAgentNodeId;
+                            return (
+                              <li key={e.id} className="at-meta-micro">
+                                <code className="at-code-inline">{e.edge_type}</code>{' '}
+                                {incoming ? (
+                                  <>← <code className="at-code-inline">{e.source_node}</code></>
+                                ) : (
+                                  <>→ <code className="at-code-inline">{e.destination_node}</code></>
+                                )}{' '}
+                                ({e.resolved_status})
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>

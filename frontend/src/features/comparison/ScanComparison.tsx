@@ -8,15 +8,18 @@ export const ScanComparison: React.FC<{ scans: ScanRun[] }> = ({ scans }) => {
   const [baseId, setBaseId] = useState(scans[1]?.id || scans[0]?.id || '');
   const [currId, setCurrId] = useState(scans[0]?.id || '');
   const [result, setResult] = useState<ComparisonResult | null>(null);
+  const [comparing, setComparing] = useState(false);
   const [errMsg, setErrMsg] = useState('');
 
   useEffect(() => {
     const ids = new Set(scans.map((s) => s.id));
     if (!currId || !ids.has(currId)) {
       setCurrId(scans[0]?.id || '');
+      setResult(null);
     }
     if (!baseId || !ids.has(baseId)) {
       setBaseId(scans[1]?.id || scans[0]?.id || '');
+      setResult(null);
     }
   }, [scans, baseId, currId]);
 
@@ -26,11 +29,14 @@ export const ScanComparison: React.FC<{ scans: ScanRun[] }> = ({ scans }) => {
       setErrMsg('Select two scans to compare.');
       return;
     }
+    setComparing(true);
     try {
       const res = await api.compareScans(baseId, currId);
       setResult(res);
     } catch (err: any) {
       setErrMsg(err?.message || 'Comparison failed');
+    } finally {
+      setComparing(false);
     }
   }
 
@@ -59,8 +65,8 @@ export const ScanComparison: React.FC<{ scans: ScanRun[] }> = ({ scans }) => {
               ))}
             </select>
           </div>
-          <button type="button" onClick={handleCompare} className="at-btn-primary">
-            Compare Scans
+          <button type="button" disabled={comparing || scans.length === 0} onClick={handleCompare} className="at-btn-primary">
+            {comparing ? 'Comparing...' : 'Compare Scans'}
           </button>
         </div>
         {errMsg && <p className="at-alert at-alert--critical">{errMsg}</p>}
@@ -99,7 +105,9 @@ export const ScanComparison: React.FC<{ scans: ScanRun[] }> = ({ scans }) => {
                   <li key={i} className="at-panel--chrome flex flex-wrap justify-between gap-2">
                     <span><strong className="font-mono">{c.change_type}</strong> · <code className="at-code-inline">{c.resource}</code> — {c.detail}</span>
                     {(c.before || c.after) && (
-                      <span className="font-mono at-meta-micro">{c.before?.slice(0, 14)} → {c.after?.slice(0, 14)}</span>
+                      <span className="font-mono at-meta-micro" title={`${c.before || ''} → ${c.after || ''}`}>
+                        {c.before?.slice(0, 14)} → {c.after?.slice(0, 14)}
+                      </span>
                     )}
                   </li>
                 ))}

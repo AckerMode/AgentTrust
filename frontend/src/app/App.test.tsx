@@ -4,6 +4,7 @@ import App from './App';
 import { AgentsPanel, classifyCapability } from '../features/agents/AgentsPanel';
 import { FindingsPanel } from '../features/findings/FindingsPanel';
 import { GraphExplorer } from '../features/graph/GraphExplorer';
+import { PolicyLab } from '../features/policies/PolicyLab';
 import { SandboxPanel } from '../features/sandbox/SandboxPanel';
 import type { AgentRecord, CapabilityRecord, NormalizedGraph, ScanRun } from '../types/agenttrust';
 
@@ -342,5 +343,105 @@ describe('AgentTrust Workbench UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Load Demo Topology \(Offline\)/i }));
     expect(await screen.findByText(/Discovered Agents & Boundaries \(1\)/i)).toBeInTheDocument();
+  });
+
+  it('preserves trailing commas while typing comma-separated origins in PolicyLab', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/policies')) {
+          return new Response(
+            JSON.stringify({
+              policies: [
+                {
+                  id: 'pol_1',
+                  name: 'Default',
+                  version: 1,
+                  allowed_origins: [],
+                  denied_origins: [],
+                  allowed_private_data_fields: [],
+                  blocked_tools: [],
+                  max_delegation_depth: 4,
+                  max_remote_calls: 10,
+                  max_concurrent_ops: 4,
+                  max_execution_seconds: 120,
+                  require_approval_new_origin: true,
+                  require_approval_external_mcp: true,
+                  require_approval_external_writes: true,
+                  require_approval_irreversible: true,
+                  deny_private_context_cross_network: true,
+                  deny_private_ip_destinations: true,
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    render(<PolicyLab />);
+    const input = await screen.findByLabelText(/Allowed Origins \(comma-separated\)/i);
+    fireEvent.change(input, { target: { value: 'https://a.example, ' } });
+    expect((input as HTMLInputElement).value).toBe('https://a.example, ');
+  });
+
+  it('shows visual Copied feedback when Copy Rule ID is clicked in FindingsPanel', async () => {
+    Object.assign(navigator, {
+      clipboard: { writeText: vi.fn(async () => {}) },
+    });
+    const scan: ScanRun = {
+      id: 'scn_copy',
+      target_url: 'https://site.example/net',
+      target_origin: 'https://site.example',
+      profile_version: '0.3',
+      scanner_version: '0.3.0',
+      mode: 'passive',
+      status: 'COMPLETED',
+      trust_score: 75,
+      trust_classification: 'Generally trusted',
+      insufficient_evidence: false,
+      risk_index: 25,
+      risk_formula_version: 'v2.0.0',
+      risk_band: 'Guarded',
+      critical_present: false,
+      coverage_percent: 100,
+      conformance_status: 'NON_CONFORMANT',
+      created_at: '2026-12-13T00:00:00Z',
+      duration_ms: 40,
+    };
+    render(
+      <FindingsPanel
+        scan={scan}
+        artifacts={[]}
+        findings={[
+          {
+            id: 'f_1',
+            scan_id: 'scn_copy',
+            rule_id: 'AT-PEER-002',
+            rule_version: '1.0.0',
+            category: 'PEER_DELEGATION',
+            title: 'Wildcard peer allowance',
+            severity: 'HIGH',
+            confidence: 'CONFIRMED',
+            status: 'OPEN',
+            affected_resource: 'allowed_peers',
+            json_pointer: '/allowed_peers/0',
+            evidence_redacted: '"*"',
+            explanation: 'Wildcard',
+            potential_impact: 'Any origin',
+            preconditions: 'None',
+            recommendation: 'List origins',
+            owasp_mappings: ['OWASP-AGT-03'],
+            assessment_kind: 'confirmed',
+            points: 15,
+          },
+        ]}
+      />
+    );
+    fireEvent.click(screen.getByTitle('Copy Rule ID'));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
   });
 });

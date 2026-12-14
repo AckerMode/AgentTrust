@@ -5,7 +5,15 @@ import type { PolicyDecision, PolicyEvalRequest, PolicyProfile } from '../../typ
 
 export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId }) => {
   const [policy, setPolicy] = useState<PolicyProfile | null>(null);
+  const [loadingPolicy, setLoadingPolicy] = useState(true);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [simulating, setSimulating] = useState(false);
+  const [allowedOriginsText, setAllowedOriginsText] = useState('');
+  const [deniedOriginsText, setDeniedOriginsText] = useState('');
+  const [allowedFieldsText, setAllowedFieldsText] = useState('');
+  const [dataClassesText, setDataClassesText] = useState('session_token, api_key');
   const [savedMsg, setSavedMsg] = useState('');
+  const [policyErrMsg, setPolicyErrMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [decision, setDecision] = useState<PolicyDecision | null>(null);
   const savedTimerRef = useRef<number | null>(null);
@@ -31,11 +39,28 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
     broad_private_forwarding: false,
   });
 
+  function parseCsvList(raw: string): string[] {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  }
+
+  function syncPolicyDrafts(p: PolicyProfile) {
+    setAllowedOriginsText((p.allowed_origins || []).join(', '));
+    setDeniedOriginsText((p.denied_origins || []).join(', '));
+    setAllowedFieldsText((p.allowed_private_data_fields || []).join(', '));
+  }
+
   useEffect(() => {
+    setLoadingPolicy(true);
     api.listPolicies().then((r) => {
-      if (r.policies.length > 0) setPolicy(r.policies[0]);
+      if (r.policies.length > 0) {
+        setPolicy(r.policies[0]);
+        syncPolicyDrafts(r.policies[0]);
+      }
+      setPolicyErrMsg('');
     }).catch((err: any) => {
-      setErrMsg(err?.message || 'Failed to load policy profiles');
+      setPolicyErrMsg(err?.message || 'Failed to load policy profiles');
+    }).finally(() => {
+      setLoadingPolicy(false);
     });
     return () => {
       if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
@@ -44,30 +69,55 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
 
   async function handleSavePolicy() {
     if (!policy) return;
-    setErrMsg('');
+    setPolicyErrMsg('');
+    setSavingPolicy(true);
+    const nextPolicy: PolicyProfile = {
+      ...policy,
+      allowed_origins: parseCsvList(allowedOriginsText),
+      denied_origins: parseCsvList(deniedOriginsText),
+      allowed_private_data_fields: parseCsvList(allowedFieldsText),
+    };
     try {
-      const saved = await api.savePolicy(policy);
+      const saved = await api.savePolicy(nextPolicy);
       setPolicy(saved);
+      syncPolicyDrafts(saved);
       setSavedMsg(`Saved profile v${saved.version}`);
       if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = window.setTimeout(() => setSavedMsg(''), 2500);
     } catch (err: any) {
-      setErrMsg(err?.message || 'Failed to save policy profile');
+      setPolicyErrMsg(err?.message || 'Failed to save policy profile');
+    } finally {
+      setSavingPolicy(false);
     }
   }
 
   async function handleSimulate(e: React.FormEvent) {
     e.preventDefault();
     setErrMsg('');
+    setSimulating(true);
+    const activePolicy = policy
+      ? {
+          ...policy,
+          allowed_origins: parseCsvList(allowedOriginsText),
+          denied_origins: parseCsvList(deniedOriginsText),
+          allowed_private_data_fields: parseCsvList(allowedFieldsText),
+        }
+      : undefined;
+    const activeReq: PolicyEvalRequest = {
+      ...req,
+      data_classes_requested: parseCsvList(dataClassesText),
+    };
     try {
       const res = await api.simulatePolicy({
         scan_id: activeScanId,
-        policy: policy || undefined,
-        request: req,
+        policy: activePolicy,
+        request: activeReq,
       });
       setDecision(res.decision);
     } catch (err: any) {
       setErrMsg(err?.message || 'Policy simulation failed');
+    } finally {
+      setSimulating(false);
     }
   }
 
@@ -86,20 +136,28 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
             <Sliders className="w-5 h-5" /> Policy Profile Editor
           </h2>
           {policy && (
-            <button type="button" onClick={handleSavePolicy} className="at-btn-primary">
-              Save Policy
+            <button type="button" disabled={savingPolicy} onClick={handleSavePolicy} className="at-btn-primary">
+              {savingPolicy ? 'Saving...' : 'Save Policy'}
             </button>
           )}
         </div>
         {savedMsg && <div className="at-alert at-alert--safe">{savedMsg}</div>}
-        {policy && (
+        {policyErrMsg && <div role="alert" className="at-alert at-alert--critical">{policyErrMsg}</div>}
+        {loadingPolicy && !policy ? (
+          <div className="at-empty-state">Loading policy profiles...</div>
+        ) : policy && (
           <div className="space-y-3 text-xs">
             <div>
-              <label className="block font-medium mb-1">Allowed Origins (comma-separated)</label>
+              <label htmlFor="policy-allowed-origins" className="block font-medium mb-1">Allowed Origins (comma-separated)</label>
               <input
+                id="policy-allowed-origins"
                 type="text"
-                value={policy.allowed_origins.join(', ')}
-                onChange={(e) => setPolicy({ ...policy, allowed_origins: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                value={allowedOriginsText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAllowedOriginsText(val);
+                  setPolicy({ ...policy, allowed_origins: parseCsvList(val) });
+                }}
                 className="at-input font-mono"
               />
             </div>
@@ -107,8 +165,12 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
               <label className="block font-medium mb-1">Denied Origins (comma-separated)</label>
               <input
                 type="text"
-                value={policy.denied_origins.join(', ')}
-                onChange={(e) => setPolicy({ ...policy, denied_origins: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                value={deniedOriginsText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDeniedOriginsText(val);
+                  setPolicy({ ...policy, denied_origins: parseCsvList(val) });
+                }}
                 className="at-input font-mono"
               />
             </div>
@@ -116,8 +178,12 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
               <label className="block font-medium mb-1">Allowed Cross-Boundary Private Data Fields</label>
               <input
                 type="text"
-                value={policy.allowed_private_data_fields.join(', ')}
-                onChange={(e) => setPolicy({ ...policy, allowed_private_data_fields: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                value={allowedFieldsText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAllowedFieldsText(val);
+                  setPolicy({ ...policy, allowed_private_data_fields: parseCsvList(val) });
+                }}
                 className="at-input font-mono"
               />
             </div>
@@ -126,8 +192,9 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
                 <label className="block font-medium mb-1">Max Delegation Depth</label>
                 <input
                   type="number"
+                  min={0}
                   value={policy.max_delegation_depth}
-                  onChange={(e) => setPolicy({ ...policy, max_delegation_depth: Number(e.target.value) })}
+                  onChange={(e) => setPolicy({ ...policy, max_delegation_depth: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
                   className="at-input font-mono"
                 />
               </div>
@@ -135,8 +202,9 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
                 <label className="block font-medium mb-1">Max Remote Calls</label>
                 <input
                   type="number"
+                  min={0}
                   value={policy.max_remote_calls}
-                  onChange={(e) => setPolicy({ ...policy, max_remote_calls: Number(e.target.value) })}
+                  onChange={(e) => setPolicy({ ...policy, max_remote_calls: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
                   className="at-input font-mono"
                 />
               </div>
@@ -196,15 +264,19 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
             </div>
             <div>
               <label className="block font-medium mb-1">Delegation Depth</label>
-              <input type="number" value={req.delegation_depth} onChange={(e) => setReq({ ...req, delegation_depth: Number(e.target.value) })} className="at-input font-mono" />
+              <input type="number" min={0} value={req.delegation_depth} onChange={(e) => setReq({ ...req, delegation_depth: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} className="at-input font-mono" />
             </div>
           </div>
           <div>
             <label className="block font-medium mb-1">Private Data Classes Requested (comma-separated)</label>
             <input
               type="text"
-              value={req.data_classes_requested.join(', ')}
-              onChange={(e) => setReq({ ...req, data_classes_requested: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+              value={dataClassesText}
+              onChange={(e) => {
+                const val = e.target.value;
+                setDataClassesText(val);
+                setReq({ ...req, data_classes_requested: parseCsvList(val) });
+              }}
               className="at-input font-mono"
             />
           </div>
@@ -235,8 +307,8 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
             </label>
           </div>
           {errMsg && <div role="alert" className="at-alert at-alert--critical">{errMsg}</div>}
-          <button type="submit" className="at-btn-primary">
-            Evaluate Policy Deterministically
+          <button type="submit" disabled={simulating} className="at-btn-primary">
+            {simulating ? 'Evaluating...' : 'Evaluate Policy Deterministically'}
           </button>
         </form>
 

@@ -42,7 +42,12 @@ export const FindingsPanel: React.FC<Props> = ({
   const [expandingPeer, setExpandingPeer] = useState('');
   const [peerErr, setPeerErr] = useState('');
   const [exportErr, setExportErr] = useState('');
+  const [exportingFormat, setExportingFormat] = useState<string>('');
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setSubTab('findings');
+  }, [scan?.id]);
 
   useEffect(() => {
     return () => {
@@ -67,9 +72,49 @@ export const FindingsPanel: React.FC<Props> = ({
 
   const categories = useMemo(() => Array.from(new Set(findings.map((f) => f.category))).sort(), [findings]);
 
-  function copyValue(val: string) {
-    navigator.clipboard?.writeText(val).catch(() => {});
-    setCopiedKey(val);
+  const externalPeerEdges = useMemo(() => {
+    const byTarget = new Map<string, GraphEdge>();
+    for (const e of edges) {
+      if (e.edge_type !== 'external_delegation' || (!e.capability && !e.destination_node)) continue;
+      const peerTarget = e.destination_node.startsWith('peer:') ? e.destination_node.slice(5) : (e.capability || '');
+      const prev = byTarget.get(peerTarget);
+      if (!prev || (prev.resolved_status !== 'verified' && e.resolved_status === 'verified')) {
+        byTarget.set(peerTarget, e);
+      }
+    }
+    return Array.from(byTarget.entries()).map(([peerTarget, edge]) => ({ peerTarget, edge }));
+  }, [edges]);
+
+  async function copyValue(key: string, val: string) {
+    setExportErr('');
+    let copied = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(val);
+        copied = true;
+      } catch {
+        // Fall back to execCommand below for restricted/non-HTTPS browser contexts.
+      }
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.setAttribute('readonly', '');
+        ta.className = 'sr-only';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      setExportErr('Clipboard access is unavailable in this browser context.');
+      return;
+    }
+    setCopiedKey(key);
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopiedKey(''), 1500);
   }
@@ -77,10 +122,13 @@ export const FindingsPanel: React.FC<Props> = ({
   async function handleExport(format: 'json' | 'markdown' | 'html') {
     if (!scan) return;
     setExportErr('');
+    setExportingFormat(format);
     try {
       await api.downloadExport(scan.id, format);
     } catch (err: any) {
       setExportErr(err?.message || `Failed to export ${format}`);
+    } finally {
+      setExportingFormat('');
     }
   }
 
@@ -127,14 +175,14 @@ export const FindingsPanel: React.FC<Props> = ({
           </div>
           {scan && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => handleExport('json')} className="at-btn-outline">
-                <Download className="w-3.5 h-3.5" /> Export JSON
+              <button type="button" disabled={exportingFormat !== ''} onClick={() => handleExport('json')} className="at-btn-outline">
+                <Download className="w-3.5 h-3.5" /> {exportingFormat === 'json' ? 'Exporting...' : 'Export JSON'}
               </button>
-              <button type="button" onClick={() => handleExport('markdown')} className="at-btn-outline">
-                <Download className="w-3.5 h-3.5" /> Export Markdown
+              <button type="button" disabled={exportingFormat !== ''} onClick={() => handleExport('markdown')} className="at-btn-outline">
+                <Download className="w-3.5 h-3.5" /> {exportingFormat === 'markdown' ? 'Exporting...' : 'Export Markdown'}
               </button>
-              <button type="button" onClick={() => handleExport('html')} className="at-btn-primary">
-                <Download className="w-3.5 h-3.5" /> Export HTML
+              <button type="button" disabled={exportingFormat !== ''} onClick={() => handleExport('html')} className="at-btn-primary">
+                <Download className="w-3.5 h-3.5" /> {exportingFormat === 'html' ? 'Exporting...' : 'Export HTML'}
               </button>
             </div>
           )}
@@ -243,12 +291,13 @@ export const FindingsPanel: React.FC<Props> = ({
                       <SeverityBadge severity={f.severity} />
                       <button
                         type="button"
-                        onClick={() => copyValue(f.rule_id)}
+                        onClick={() => copyValue(`${f.id}:rule`, f.rule_id)}
                         className="at-btn-outline"
                         title="Copy Rule ID"
                       >
                         {f.rule_id} <Copy className="w-3 h-3" />
                       </button>
+                      {copiedKey === `${f.id}:rule` && <span className="text-xs at-text-safe">Copied</span>}
                       <span className="font-semibold text-sm">{f.title}</span>
                     </div>
                     <div className="at-meta-micro font-mono">
@@ -265,12 +314,12 @@ export const FindingsPanel: React.FC<Props> = ({
                       <span className="at-meta">JSON Pointer:</span>
                       <button
                         type="button"
-                        onClick={() => copyValue(f.json_pointer || '/')}
+                        onClick={() => copyValue(`${f.id}:ptr`, f.json_pointer || '/')}
                         className="at-btn-outline break-all"
                       >
                         {f.json_pointer || '/'} <Copy className="w-3 h-3 shrink-0" />
                       </button>
-                      {copiedKey === (f.json_pointer || '/') && <span className="at-text-safe">Copied</span>}
+                      {copiedKey === `${f.id}:ptr` && <span className="at-text-safe">Copied</span>}
                     </div>
                   </div>
 
@@ -293,7 +342,7 @@ export const FindingsPanel: React.FC<Props> = ({
         </div>
       )}
 
-      {scan && onExpandPeer && edges.some((e) => e.edge_type === 'external_delegation') && (
+      {scan && onExpandPeer && externalPeerEdges.length > 0 && (
         <div className="at-panel space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -307,42 +356,39 @@ export const FindingsPanel: React.FC<Props> = ({
               <span>Allow HTTP (local dev peers)</span>
             </label>
           </div>
-          {peerErr && <div className="at-alert at-alert--critical">{peerErr}</div>}
+          {peerErr && <div role="alert" className="at-alert at-alert--critical">{peerErr}</div>}
           <div className="space-y-2">
-            {edges.filter((e) => e.edge_type === 'external_delegation' && (e.capability || e.destination_node)).map((e) => {
-              const peerTarget = e.destination_node.startsWith('peer:') ? e.destination_node.slice(5) : (e.capability || '');
-              return (
-                <div key={e.id} className="at-panel--chrome flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div>
-                    <span className="font-mono font-semibold">{peerTarget}</span>
-                    {e.capability && e.capability !== peerTarget && (
-                      <span className="ml-1.5 at-meta font-mono">({e.capability})</span>
-                    )}
-                    <span className="ml-2 at-meta">Origin: <code className="at-code-inline">{e.target_origin || 'unknown'}</code> · Status: <code className="at-code-inline">{e.resolved_status}</code></span>
-                  </div>
-                  {e.resolved_status !== 'verified' && (
-                    <button
-                      type="button"
-                      disabled={expandingPeer === peerTarget}
-                      onClick={async () => {
-                        setPeerErr('');
-                        setExpandingPeer(peerTarget);
-                        try {
-                          await onExpandPeer(peerTarget, peerAllowHttp);
-                        } catch (err: any) {
-                          setPeerErr(err?.message || 'Peer expansion failed');
-                        } finally {
-                          setExpandingPeer('');
-                        }
-                      }}
-                      className="at-btn-primary"
-                    >
-                      {expandingPeer === peerTarget ? 'Expanding...' : 'Approve & Inspect Peer'}
-                    </button>
+            {externalPeerEdges.map(({ peerTarget, edge: e }) => (
+              <div key={e.id} className="at-panel--chrome flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="font-mono font-semibold">{peerTarget}</span>
+                  {e.capability && e.capability !== peerTarget && (
+                    <span className="ml-1.5 at-meta font-mono">({e.capability})</span>
                   )}
+                  <span className="ml-2 at-meta">Origin: <code className="at-code-inline">{e.target_origin || 'unknown'}</code> · Status: <code className="at-code-inline">{e.resolved_status}</code></span>
                 </div>
-              );
-            })}
+                {e.resolved_status !== 'verified' && (
+                  <button
+                    type="button"
+                    disabled={expandingPeer === peerTarget}
+                    onClick={async () => {
+                      setPeerErr('');
+                      setExpandingPeer(peerTarget);
+                      try {
+                        await onExpandPeer(peerTarget, peerAllowHttp);
+                      } catch (err: any) {
+                        setPeerErr(err?.message || 'Peer expansion failed');
+                      } finally {
+                        setExpandingPeer('');
+                      }
+                    }}
+                    className="at-btn-primary"
+                  >
+                    {expandingPeer === peerTarget ? 'Expanding...' : 'Approve & Inspect Peer'}
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}

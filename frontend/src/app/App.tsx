@@ -77,6 +77,8 @@ export function App() {
   const [unlocking, setUnlocking] = useState(false);
   const [quickActionBusy, setQuickActionBusy] = useState<'self' | 'demo' | ''>('');
   const eventSourceRef = useRef<EventSource | null>(null);
+  const loadSeqRef = useRef(0);
+  const streamingScanIdRef = useRef<string | null>(null);
   const [session, setSession] = useState<SessionInfo>({
     local_token: '',
     auth_required: false,
@@ -99,6 +101,7 @@ export function App() {
   }, []);
 
   const loadScanDetails = useCallback(async (scanId: string) => {
+    const seq = ++loadSeqRef.current;
     setStaticPreview(null);
     try {
       const [scanRes, fRes, gRes, aRes] = await Promise.all([
@@ -107,6 +110,7 @@ export function App() {
         api.getGraph(scanId),
         api.getArtifacts(scanId),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setActiveScan(scanRes.scan);
       setAgents(scanRes.agents || []);
       setCapabilities(scanRes.capabilities || []);
@@ -115,6 +119,7 @@ export function App() {
       setArtifacts(aRes.artifacts);
       setUiError('');
     } catch (err: any) {
+      if (seq !== loadSeqRef.current) return;
       setUiError(err?.message || `Failed to load details for scan ${scanId}.`);
     }
   }, []);
@@ -155,20 +160,38 @@ export function App() {
     }
   }
 
-  async function handleLogout() {
-    await api.logout().catch(() => {});
-    setScans([]);
+  function clearActiveScanState() {
+    ++loadSeqRef.current;
+    eventSourceRef.current?.close();
+    eventSourceRef.current = null;
+    streamingScanIdRef.current = null;
+    setQuickActionBusy('');
+    setStaticPreview(null);
     setActiveScan(null);
     setAgents([]);
     setCapabilities([]);
     setFindings([]);
     setGraph(null);
     setArtifacts([]);
+  }
+
+  async function handleLogout() {
+    await api.logout().catch(() => {});
+    setScans([]);
+    clearActiveScanState();
     await initSession();
+  }
+
+  function handleScanDeleted(scanId: string) {
+    if (activeScan?.id === scanId || streamingScanIdRef.current === scanId) {
+      clearActiveScanState();
+    }
+    refreshScans();
   }
 
   function handleScanStarted(scanId: string, opts?: { preserveTab?: boolean }) {
     eventSourceRef.current?.close();
+    streamingScanIdRef.current = scanId;
     loadScanDetails(scanId);
     const authTok = getStoredAuthToken();
     const evPath = authTok
@@ -180,6 +203,9 @@ export function App() {
       es.close();
       if (eventSourceRef.current === es) {
         eventSourceRef.current = null;
+      }
+      if (streamingScanIdRef.current === scanId) {
+        streamingScanIdRef.current = null;
       }
     };
     const onUpdate = () => {
@@ -250,10 +276,12 @@ export function App() {
   }
 
   async function handleLoadDemoTopology() {
+    const seq = ++loadSeqRef.current;
     setUiError('');
     setQuickActionBusy('demo');
     try {
       const res = await api.analyzeStatic(DEMO_MANIFEST_JSON, DEMO_NETWORK_JSON, '', DEMO_TOPOLOGY_ORIGIN);
+      if (seq !== loadSeqRef.current) return;
       setActiveScan(null);
       setStaticPreview({ label: 'Demo Topology (Offline DemoVulnerableShop)', summary: res.summary });
       setAgents((res.networks || []).flatMap((n) => n.agents || []));
@@ -262,6 +290,7 @@ export function App() {
       setGraph(res.graph);
       setArtifacts([]);
     } catch (err: any) {
+      if (seq !== loadSeqRef.current) return;
       setUiError(err?.message || 'Failed to load offline demo topology.');
     } finally {
       setQuickActionBusy('');
@@ -392,7 +421,9 @@ export function App() {
                     setTab('findings');
                   }}
                   onRefreshScans={refreshScans}
+                  onScanDeleted={handleScanDeleted}
                   onStaticResult={(res) => {
+                    ++loadSeqRef.current;
                     setActiveScan(null);
                     setStaticPreview({ label: res.label, summary: res.summary });
                     setAgents(res.agents || []);

@@ -19,9 +19,15 @@
       ]
     },
     {
-      "source": "/((?!bridge/|open-agentic/bridge/).*)",
+      "source": "/((?!bridge/|open-agentic/bridge/|open-agentic/index\\.html).*)",
       "headers": [
         { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    },
+    {
+      "source": "/open-agentic/index.html",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" }
       ]
     },
     {

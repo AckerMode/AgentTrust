@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -545,6 +546,9 @@ func (s *Server) handleGetGraph(w http.ResponseWriter, r *http.Request) {
 	for _, n := range nodeMap {
 		nodes = append(nodes, n)
 	}
+	sort.Slice(nodes, func(i, j int) bool {
+		return nodes[i].ID < nodes[j].ID
+	})
 	if edges == nil {
 		edges = []model.GraphEdge{}
 	}
@@ -683,12 +687,20 @@ func (s *Server) handleCompareScans(w http.ResponseWriter, r *http.Request) {
 	baseID := r.PathValue("scanID")
 	currID := r.PathValue("otherScanID")
 	baseSnap, err := s.loadSnapshot(r.Context(), baseID)
-	if err != nil || baseSnap == nil {
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load baseline scan")
+		return
+	}
+	if baseSnap == nil {
 		writeErr(w, r, http.StatusNotFound, "SCAN_NOT_FOUND", "baseline scan not found")
 		return
 	}
 	currSnap, err := s.loadSnapshot(r.Context(), currID)
-	if err != nil || currSnap == nil {
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, "DATABASE_FAILURE", "failed to load comparison scan")
+		return
+	}
+	if currSnap == nil {
 		writeErr(w, r, http.StatusNotFound, "SCAN_NOT_FOUND", "comparison scan not found")
 		return
 	}
@@ -1028,8 +1040,10 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 
-		// Bridge action-bridge.html needs to be framed by caller sites; workbench pages deny framing.
-		if !strings.HasPrefix(r.URL.Path, "/bridge/") && !strings.HasPrefix(r.URL.Path, "/open-agentic/bridge/") {
+		// Bridge action-bridge.html needs to be framed by caller sites; standalone open-agentic runtime allows SAMEORIGIN framing for Sandbox/Assistant; workbench root denies framing.
+		if strings.HasPrefix(r.URL.Path, "/open-agentic/") && !strings.HasPrefix(r.URL.Path, "/open-agentic/bridge/") {
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		} else if !strings.HasPrefix(r.URL.Path, "/bridge/") && !strings.HasPrefix(r.URL.Path, "/open-agentic/bridge/") {
 			w.Header().Set("X-Frame-Options", "DENY")
 		}
 

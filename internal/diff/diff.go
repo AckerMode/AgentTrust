@@ -183,6 +183,19 @@ func Compare(base, curr ScanSnapshot) ComparisonResult {
 		}
 		return res.Changes[i].ChangeType < res.Changes[j].ChangeType
 	})
+	sortFindings := func(list []model.Finding) {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Points != list[j].Points {
+				return list[i].Points > list[j].Points
+			}
+			if list[i].RuleID != list[j].RuleID {
+				return list[i].RuleID < list[j].RuleID
+			}
+			return list[i].AffectedResource < list[j].AffectedResource
+		})
+	}
+	sortFindings(res.NewFindings)
+	sortFindings(res.ResolvedFindings)
 	return res
 }
 

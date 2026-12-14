@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, CheckCircle2, KeyRound, Trash2, Zap } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, KeyRound, Trash2, Zap } from 'lucide-react';
 import { api, askModelExplanation, parseApiKeys, testModelConnection } from '../../api/client';
 import type { EnvLLMStatus, Finding, ModelProfile, ScanRun } from '../../types/agenttrust';
 
@@ -28,6 +28,8 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
   const [question, setQuestion] = useState('Summarize the highest-severity deterministic findings and recommended remediations.');
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testingEnv, setTestingEnv] = useState(false);
   const [errMsg, setErrMsg] = useState('');
   const [showEmbeddedRuntime, setShowEmbeddedRuntime] = useState(false);
   const [envStatus, setEnvStatus] = useState<EnvLLMStatus | null>(null);
@@ -75,10 +77,19 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
 
   async function handleTestConnection() {
     setErrMsg('');
-    const res = await testModelConnection(profile);
-    setConnStatus(res);
-    if (res.ok && !profile.model && res.models.length > 0) {
-      saveProfile({ ...profile, model: res.models[0] });
+    if (!profile.baseUrl.trim()) {
+      setConnStatus({ ok: false, models: [], message: 'Base URL is required before testing connection.' });
+      return;
+    }
+    setTesting(true);
+    try {
+      const res = await testModelConnection(profile);
+      setConnStatus(res);
+      if (res.ok && !profile.model && res.models.length > 0) {
+        saveProfile({ ...profile, model: res.models[0] });
+      }
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -86,8 +97,8 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
     e.preventDefault();
     setErrMsg('');
     setAnswer('');
-    if (!profile.baseUrl && !envStatus?.configured) {
-      setErrMsg('Configure Base URL / API key(s) below or in .env (or use the deterministic report without any LLM).');
+    if (!profile.baseUrl.trim()) {
+      setErrMsg('Configure Base URL / API key(s) below (or use the deterministic report without any LLM).');
       return;
     }
     setLoading(true);
@@ -104,6 +115,7 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
   async function handleTestEnv() {
     setErrMsg('');
     setEnvTestMsg('');
+    setTestingEnv(true);
     try {
       const res = await api.testEnvLLM();
       setEnvTestMsg(res.message);
@@ -112,6 +124,8 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
       }
     } catch (err: any) {
       setEnvTestMsg(err?.message || 'Failed to test .env provider');
+    } finally {
+      setTestingEnv(false);
     }
   }
 
@@ -226,11 +240,11 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
           </div>
           <div>
             <label className="block font-medium mb-1">Timeout (seconds)</label>
-            <input type="number" value={profile.timeoutSec} onChange={(e) => saveProfile({ ...profile, timeoutSec: Number(e.target.value) })} className="at-input font-mono" />
+            <input type="number" min={5} value={profile.timeoutSec} onChange={(e) => saveProfile({ ...profile, timeoutSec: Math.max(5, Math.floor(Number(e.target.value) || 60)) })} className="at-input font-mono" />
           </div>
           <div className="flex items-end gap-2">
-            <button type="button" onClick={handleTestConnection} className="at-btn-primary">
-              <Zap className="w-3.5 h-3.5" /> Test Connection
+            <button type="button" disabled={testing} onClick={handleTestConnection} className="at-btn-primary">
+              <Zap className="w-3.5 h-3.5" /> {testing ? 'Testing...' : 'Test Connection'}
             </button>
           </div>
         </div>
@@ -249,7 +263,11 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
         {connStatus && (
           <div className={`at-alert space-y-2 ${connStatus.ok ? 'at-alert--safe' : 'at-alert--warn'}`}>
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {connStatus.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              )}
               <span>{connStatus.message}</span>
             </div>
             {connStatus.ok && connStatus.models.length > 0 && (
@@ -279,8 +297,8 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
               </span>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={handleTestEnv} className="at-btn-outline">
-                Test .env Connection
+              <button type="button" onClick={handleTestEnv} disabled={testingEnv} className="at-btn-outline">
+                {testingEnv ? 'Testing...' : 'Test .env Connection'}
               </button>
               <button type="button" onClick={handleExplainWithEnv} disabled={loading} className="at-btn-primary">
                 Explain via .env Keys

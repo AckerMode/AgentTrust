@@ -5,6 +5,7 @@ import type { ModelProfile, PolicyDecision, PolicyProfile } from '../../types/ag
 
 interface RuntimeInspection {
   targetUrl: string;
+  folderBase: string;
   origin: string;
   networkName: string;
   frontAgent: string;
@@ -57,7 +58,11 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
   const [showStandaloneFrame, setShowStandaloneFrame] = useState(false);
 
   useEffect(() => {
-    api.listPolicies().then((r) => setPolicies(r.policies || [])).catch(() => {});
+    api.listPolicies()
+      .then((r) => setPolicies(r.policies || []))
+      .catch((err: any) => {
+        setErrMsg((prev) => prev || err?.message || 'Failed to load security policy profiles for pre-flight gate.');
+      });
   }, []);
 
   function readByokProfile(): ModelProfile | null {
@@ -167,6 +172,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
 
       setInspection({
         targetUrl: `${folderBase}/${entry.name}`,
+        folderBase,
         origin: parsed.origin,
         networkName: entry.name,
         frontAgent: entry.front_man || network.findFrontMan() || '',
@@ -245,14 +251,22 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
         pushTrace(`[${ev.phase || 'trace'}:${ev.kind || 'event'}] ${ev.name || ev.origin || ev.what || ev.status || ''}`.trim());
       });
 
-      const originBase = inspection.targetUrl.slice(0, inspection.targetUrl.lastIndexOf('/'));
+      const originBase = inspection.folderBase;
       const isLoopbackRouter = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(byok.baseUrl);
+      // open-agentic/runtime speaks OpenAI-compatible /chat/completions; normalize native Gemini base URL to /openai.
+      const trimmedRouter = byok.baseUrl.replace(/\/+$/, '');
+      const isGeminiNative =
+        byok.providerMode === 'gemini' ||
+        (trimmedRouter.toLowerCase().includes('generativelanguage.googleapis.com') && !trimmedRouter.toLowerCase().endsWith('/openai'));
+      const effectiveRouter = isGeminiNative
+        ? `${trimmedRouter.includes('generativelanguage.googleapis.com') ? trimmedRouter : 'https://generativelanguage.googleapis.com/v1beta'}/openai`
+        : trimmedRouter;
       const engine = new Engine({
         originUrl: originBase,
         trace,
         sandboxWorkerUrl: `${runtimeBase}/sandbox-worker.js`,
         byokKey: keys[0] || (isLoopbackRouter ? 'ollama-local' : ''),
-        routerOverride: byok.baseUrl,
+        routerOverride: effectiveRouter,
         modelOverride: byok.model || '',
       });
 
