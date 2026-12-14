@@ -952,6 +952,9 @@ func (s *Server) serveOpenAgenticWeb() {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			if strings.HasSuffix(r.URL.Path, "sandbox-worker.js") {
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'")
+			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -999,7 +1002,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; frame-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'")
 	reqPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
 	if reqPath != "" && reqPath != "." && !strings.HasPrefix(reqPath, "..") {
 		if absDist, err := filepath.Abs(distDir); err == nil {

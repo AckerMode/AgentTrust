@@ -8,7 +8,14 @@
       "source": "/(.*)",
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "no-referrer" }
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; frame-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'" }
+      ]
+    },
+    {
+      "source": "/(runtime|open-agentic/runtime)/sandbox-worker\\.js",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'" }
       ]
     },
     {
