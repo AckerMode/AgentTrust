@@ -11,7 +11,7 @@ const DEFAULT_PROFILE: ModelProfile = {
   model: '',
   apiKey: '',
   timeoutSec: 60,
-  maxTokens: 700,
+  maxTokens: 1800,
   supportsToolCalling: false,
   supportsStructuredOutput: false,
 };

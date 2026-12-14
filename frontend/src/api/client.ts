@@ -295,6 +295,18 @@ function redactKeys(msg: string, keys: string[]): string {
   return out;
 }
 
+export function formatModelNetworkError(raw: string, baseUrl: string, keys: string[]): string {
+  const safe = redactKeys(raw, keys);
+  const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(baseUrl.trim());
+  const isHttpsPage = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+  if (isLoopback && /failed to fetch|networkerror|load failed/i.test(safe)) {
+    return isHttpsPage
+      ? `Cannot reach local endpoint (${baseUrl}). Allow ${window.location.origin} in OLLAMA_ORIGINS and grant Chrome Local Network Access permission, or select an HTTPS cloud BYOK provider.`
+      : `Cannot reach local endpoint (${baseUrl}). Confirm the local LLM server is running and accepts CORS from this origin.`;
+  }
+  return safe;
+}
+
 function isRotatableStatus(status: number): boolean {
   return status === 401 || status === 402 || status === 403 || status === 429 || status >= 500;
 }
@@ -384,7 +396,7 @@ export async function testModelConnection(profile: ModelProfile): Promise<{
       ok: false,
       models: [],
       supportsTools: false,
-      message: redactKeys(raw, keys),
+      message: formatModelNetworkError(raw, profile.baseUrl, keys),
     };
   } finally {
     clearTimeout(timer);
@@ -469,7 +481,7 @@ export async function askModelExplanation(profile: ModelProfile, promptText: str
     if (err?.name === 'AbortError') {
       throw new Error(`Model request timed out after ${Math.max(5, profile.timeoutSec)}s; deterministic findings remain intact.`);
     }
-    throw new Error(redactKeys(err?.message || 'Model invocation failed', keys));
+    throw new Error(formatModelNetworkError(err?.message || 'Model invocation failed', profile.baseUrl, keys));
   } finally {
     clearTimeout(timer);
   }
