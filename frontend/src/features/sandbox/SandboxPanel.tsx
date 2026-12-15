@@ -284,6 +284,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
       const trace = new TraceBus();
       trace.addEventListener('event', (evt: Event) => {
         const ev = (evt as CustomEvent).detail || {};
+        if (ev.phase === 'update') return; // Skip high-frequency token-stream updates so trace stays concise
         pushTrace(`[${ev.phase || 'trace'}:${ev.kind || 'event'}] ${ev.name || ev.origin || ev.what || ev.status || ''}`.trim());
       });
 
