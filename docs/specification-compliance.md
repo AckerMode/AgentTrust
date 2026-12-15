@@ -14,9 +14,9 @@
 | H08 | LLM configuration | Browser-isolated BYOK settings (`sessionStorage` only; Ollama, LM Studio, vLLM, Gemini, OpenRouter/OpenAI-compatible) | `AssistantPanel.tsx` |
 | H09 | Open source | Apache-2.0 `LICENSE` + public GitHub repository | `LICENSE` |
 | H10 | Project description | Prepared in `submission/devpost-submission.md` | `submission/devpost-submission.md` |
-| H11 | Demo video | Narration script under 2 minutes prepared in `submission/demo-script-2min.md` | Record & upload to YouTube |
-| H12 | Screenshots | Capture checklist prepared in `submission/checklist.md` | Capture from live UI |
-| H13 | Functional demo | Public Vercel + Render deployment with UptimeRobot keep-alive | Verify over public HTTPS |
+| H11 | Demo video | Narration script (`submission/demo-script-2min.md`) & timed silent recording (`docs/demo-recording.webm`) | Add spoken voiceover & upload to YouTube |
+| H12 | Screenshots | 6 live workbench screenshots (`submission/screenshots/01`–`06`) | Captured from live Vercel + Render UI |
+| H13 | Functional demo | Public Vercel (`https://agenttrust-livid.vercel.app`) + Render (`https://agenttrust-api-vbtk.onrender.com`) deployment with UptimeRobot keep-alive | Verified live over public HTTPS |
 
 ## Open Agentic Web MVP Profile (`0.2` / `0.3`) Boundaries
 1. **No Proprietary Format or Runtime:** `agenttrust.network.json` uses the official Neuro SAN-compatible schema and is compiled/checked by `tools/upstream-agentic-web/skills/agentify-website/scripts/build_network.mjs`.

@@ -19,6 +19,38 @@ interface RuntimeInspection {
   validationErrors: string[];
   validationWarnings: string[];
   policyDecision: PolicyDecision | null;
+  policyWarning?: string;
+}
+
+function resolveNetworkTarget(rawUrl: string, decodedSegment: (s: string) => string): {
+  parsed: URL;
+  requestedNet: string;
+  folderBase: string;
+} {
+  const trimmed = rawUrl.trim();
+  let parsed = new URL(trimmed);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Only https:// or http:// target URLs are allowed.');
+  }
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  parsed = new URL(`${parsed.origin}${normalizedPath || '/'}`);
+  const segs = normalizedPath.split('/').filter(Boolean);
+  const requestedNet = segs.length > 0 ? decodedSegment(segs[segs.length - 1]) : '';
+  const folderBase = segs.length > 0
+    ? `${parsed.origin}/${segs.slice(0, -1).join('/')}`.replace(/\/+$/, '')
+    : parsed.origin;
+  return { parsed, requestedNet, folderBase };
+}
+
+function isMcpToolEntry(entry: unknown): boolean {
+  if (typeof entry === 'string') {
+    return /^https?:\/\//i.test(entry) && entry.includes('mcp');
+  }
+  if (entry && typeof entry === 'object' && 'url' in entry) {
+    const rawUrl = (entry as { url?: unknown }).url;
+    return typeof rawUrl === 'string' && /^https?:\/\//i.test(rawUrl);
+  }
+  return false;
 }
 
 interface SandboxLogEntry {
@@ -35,6 +67,7 @@ interface SandboxLogEntry {
 
 interface SandboxPanelProps {
   runtimeImporter?: (file: 'remote.js' | 'hocon.js' | 'kernel.js' | 'index.js') => Promise<any>;
+  onOpenAssistant?: () => void;
 }
 
 function defaultRuntimeImporter(file: 'remote.js' | 'hocon.js' | 'kernel.js' | 'index.js') {
@@ -42,7 +75,10 @@ function defaultRuntimeImporter(file: 'remote.js' | 'hocon.js' | 'kernel.js' | '
   return import(/* @vite-ignore */ `${runtimeBase}/${file}`);
 }
 
-export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = defaultRuntimeImporter }) => {
+export const SandboxPanel: React.FC<SandboxPanelProps> = ({
+  runtimeImporter = defaultRuntimeImporter,
+  onOpenAssistant,
+}) => {
   const defaultLocalTarget = typeof window !== 'undefined' ? `${window.location.origin}/agenttrust` : '';
   const [targetUrl, setTargetUrl] = useState(defaultLocalTarget);
   const [prompt, setPrompt] = useState('Look up security rule AT-PEER-002 and summarize how to remediate wildcard peer policies.');
@@ -81,10 +117,10 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
     setConsentGranted(false);
     setInspection(null);
 
-    let parsed: URL;
+    let preParsed: URL;
     try {
-      parsed = new URL(targetUrl.trim());
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      preParsed = new URL(targetUrl.trim());
+      if (preParsed.protocol !== 'https:' && preParsed.protocol !== 'http:') {
         throw new Error('Only https:// or http:// target URLs are allowed.');
       }
     } catch (err: any) {
@@ -100,11 +136,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
         runtimeImporter('kernel.js'),
       ]);
 
-      const segs = parsed.pathname.split('/').filter(Boolean);
-      const requestedNet = segs.length > 0 ? RemoteRegistry.decodedSegment(segs[segs.length - 1]) : '';
-      const folderBase = segs.length > 0
-        ? new URL('./', parsed).href.replace(/\/$/, '')
-        : `${parsed.origin}${parsed.pathname}`.replace(/\/$/, '');
+      const { parsed, requestedNet, folderBase } = resolveNetworkTarget(preParsed.href, RemoteRegistry.decodedSegment);
 
       const manResp = await fetch(`${folderBase}/agent-manifest.json`, { mode: 'cors', credentials: 'omit' });
       if (!manResp.ok) {
@@ -134,12 +166,13 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
       const peers: string[] = Array.from(new Set(validation.externals || []));
       const mcpCount = toolsList.reduce((acc, t) => {
         const sub = Array.isArray(t?.tools) ? t.tools : [];
-        return acc + sub.filter((s: unknown) => typeof s === 'string' && /^https?:\/\//i.test(s) && s.includes('mcp')).length;
+        return acc + sub.filter(isMcpToolEntry).length;
       }, 0);
       const writeToolCount = toolsList.filter((t) => /(write|submit|pay|delete|create|update)/i.test(String(t?.name || ''))).length;
 
       const isExternal = parsed.origin !== window.location.origin;
       let policyDecision: PolicyDecision | null = null;
+      let policyWarning = '';
       try {
         const sim = await api.simulatePolicy({
           policy: policies[0],
@@ -166,8 +199,10 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
           },
         });
         policyDecision = sim.decision;
-      } catch {
-        // Policy endpoint optional if running offline
+      } catch (polErr: any) {
+        policyWarning = polErr?.message
+          ? `Policy service unavailable (${polErr.message}); explicit interactive consent remains required.`
+          : 'Policy service unavailable; explicit interactive consent remains required.';
       }
 
       setInspection({
@@ -186,6 +221,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
         validationErrors: validation.errors || [],
         validationWarnings: validation.warnings || [],
         policyDecision,
+        policyWarning,
       });
     } catch (err: any) {
       setErrMsg(err?.message || 'Pre-flight inspection failed (verify target CORS and valid Open Agentic Web artifacts).');
@@ -443,6 +479,26 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ runtimeImporter = de
               <div className="at-meta-micro">{inspection.policyDecision.enforcement_scope_notice}</div>
             </div>
           )}
+
+          {inspection.policyWarning && (
+            <div className="at-alert at-alert--warn text-sm">{inspection.policyWarning}</div>
+          )}
+
+          <div className="at-panel--chrome flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div>
+              <strong>Caller BYOK Router:</strong>{' '}
+              {readByokProfile()?.baseUrl ? (
+                <code className="at-code-inline">{readByokProfile()?.baseUrl}</code>
+              ) : (
+                <span className="at-meta font-semibold">Not configured yet (required for Step 3 execution)</span>
+              )}
+            </div>
+            {onOpenAssistant && (
+              <button type="button" onClick={onOpenAssistant} className="at-btn-outline text-xs">
+                {readByokProfile()?.baseUrl ? 'Change in AI Assistant' : 'Configure BYOK in AI Assistant'}
+              </button>
+            )}
+          </div>
 
           <div className="space-y-3 border-t pt-3">
             <label className="flex items-start gap-2 text-sm cursor-pointer">

@@ -21,7 +21,7 @@ Built directly on the official **Open Agentic Web MVP specification** (`cognizan
 1. **Deterministic Security Scanner & 42-Rule Engine:** Inspects `agent-manifest.json`, resolved network JSON, `links.json`, and CORS headers through an SSRF-hardened pinned HTTP fetcher across 7 rule groups (`AT-PUB`, `AT-PEER`, `AT-CAP`, `AT-DATA`, `AT-INST`, `AT-EXEC`, `AT-PROV`) without needing any LLM.
 2. **Explainable Trust Score (`0–100`):** Starts at `100` and deducts deduplicated, confidence-weighted penalties (`Critical -25`, `High -15`, `Medium -7`, `Low -3`) across 6 weighted categories (`Identity & provenance`, `Network transparency`, `Capability safety`, `Instruction safety`, `Data privacy`, `Interaction & peer safety`), with an explicit `Insufficient evidence` state for failed/empty scans.
 3. **Agent Identity & Capability Inspector:** Breaks down every agent's role, redacted instructions, input schemas, execution limits, and deterministic capability classifications (`Read-only`, `Write`, `Financial / Transactional`, `MCP Server`, `External Network / API`, etc.).
-4. **Interactive React Flow Trust Graph:** Visualizes agents, tools, MCP endpoints, external peers, and unresolved references colored by risk severity with click-to-inspect details.
+4. **Interactive Agent Topology Map (React Flow):** Visualizes discovered agents, declared tools, MCP endpoints, external peers, and unresolved references with severity-coded status rings, a `DISCOVERED AGENTS & BOUNDARIES` list, real telemetry metrics, and 1-click **Load Demo Topology (Offline)** mode.
 5. **Deterministic Policy Lab & Controlled Browser Sandbox:** Evaluates `ALLOW` / `ALLOW_WITH_RESTRICTIONS` / `REQUIRE_APPROVAL` / `DENY` policies and executes live cross-site interactions inside the official `agentify-website` browser runtime with explicit pre-flight consent, isolated `sly_data`, and browser-only BYOK key isolation.
 6. **AgentTrust's Own Compliant Agentic Website:** Publishes `agent-manifest.json`, `agenttrust.network.json`, `links.json`, and read-only `/mcp` tools (`lookup_security_rule`, `get_demo_report`, `explain_finding`, `analyze_agent_artifacts`) so external agentic sites can discover and call AgentTrust cross-origin.
 
@@ -37,6 +37,11 @@ Built directly on the official **Open Agentic Web MVP specification** (`cognizan
 - **Public Network Definition:** `https://agenttrust-livid.vercel.app/agenttrust.network.json`
 - **Backend API & Public MCP Server (Render):** `https://agenttrust-api-vbtk.onrender.com` (`/mcp`, `/healthz`)
 - **Open Source Repository:** `https://github.com/AckerMode/AgentTrust`
+
+## Quick Judge Evaluation Guide
+1. Open `https://agenttrust-livid.vercel.app`. On first load, click **Run Live Self Scan** or **Load Demo Topology (Offline)** inside `Trust Graph`/`Findings`, or scan `https://pricing-beacon-hub.github.io/pricing_beacon` on `Dashboard & Scans`.
+2. Inspect the 6-category **Trust Score** (`Findings`), declared capabilities & redacted instructions (`Agents`), interactive **Agent Topology Map** (`Trust Graph`), and deterministic `ALLOW`/`REQUIRE_APPROVAL`/`DENY` simulator (`Policy Lab`).
+3. To test live LLM inference in **AI Assistant** or **Sandbox** (`https://pricing-beacon-hub.github.io/pricing_beacon`), supply any browser BYOK key (OpenRouter, Gemini, Otari) or local Ollama (`http://127.0.0.1:11434/v1`)—keys remain strictly in browser `sessionStorage`.
 
 ## What's Next
 - Community reputation feeds and signed provenance attestation verification.

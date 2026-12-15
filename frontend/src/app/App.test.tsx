@@ -166,7 +166,14 @@ describe('AgentTrust Workbench UI', () => {
             JSON.stringify({
               max_steps: 6,
               max_execution_seconds: 30,
-              tools: [{ name: 'front', function: { description: 'Front', parameters: { type: 'object', properties: {} } }, instructions: 'Hi' }],
+              tools: [
+                {
+                  name: 'front',
+                  function: { description: 'Front', parameters: { type: 'object', properties: {} } },
+                  instructions: 'Hi',
+                  tools: [{ url: 'https://tools.example/mcp', tools: ['search'] }],
+                },
+              ],
             }),
             { status: 200 }
           );
@@ -192,12 +199,16 @@ describe('AgentTrust Workbench UI', () => {
       }
     };
 
-    render(<SandboxPanel runtimeImporter={localRuntimeImporter} />);
-    fireEvent.change(screen.getByLabelText(/Target Agent Network URL/i), { target: { value: 'https://partner.example/demo' } });
+    const openAssistantSpy = vi.fn();
+    render(<SandboxPanel runtimeImporter={localRuntimeImporter} onOpenAssistant={openAssistantSpy} />);
+    fireEvent.change(screen.getByLabelText(/Target Agent Network URL/i), { target: { value: 'https://partner.example/demo/' } });
     fireEvent.click(screen.getByRole('button', { name: /1\. Pre-Flight Inspect/i }));
 
     expect(await screen.findByText(/2\. Pre-Flight Inspection & Policy Gate/i)).toBeInTheDocument();
     expect(screen.getByText(/Policy: REQUIRE_APPROVAL/i)).toBeInTheDocument();
+    expect(screen.getByText('0 / 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Configure BYOK in AI Assistant/i }));
+    expect(openAssistantSpy).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: /3\. Approve & Execute Interaction/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Explicit consent approval is required/i);

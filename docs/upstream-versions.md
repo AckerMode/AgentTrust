@@ -1,10 +1,10 @@
 # Upstream Versions & Compatibility Baseline
 
-Pinned upstream repositories used by AgentTrust (`2026-12-12`):
+Pinned upstream repositories used by AgentTrust (`2026-12-15`):
 
 | Component | Upstream Repository | Pinned Commit | Notes |
 | --- | --- | --- | --- |
-| Open Agentic Web MVP Spec & `agentify-website` | `https://github.com/cognizant-ai-labs/agentic-web` | `0fcb1164e6bc8e0e24378d93226002e929231d9a` | MVP Profile `0.3` (18 Nov 2026); `build_network.mjs`, `serve_site.mjs`, `check_partner.mjs`, browser runtime (`nsdeploy` `53a787c`) |
+| Open Agentic Web MVP Spec & `agentify-website` | `https://github.com/cognizant-ai-labs/agentic-web` | `8ed7a3da0faf3b83b3d2990047a47916a0030f33` | MVP Profile `0.3` (18 Nov 2026); `build_network.mjs`, `serve_site.mjs`, `check_partner.mjs`, browser runtime (`nsdeploy` `53a787c` + upstream key-redaction fix in `llm.js`/`provider-http-error.js`) |
 | Neuro SAN Agent Network Schema | `https://github.com/cognizant-ai-lab/neuro-san` | `0c3ca0569df2303d54474d48ada10634661cf7ea` | `docs/agent_network_schema.hocon` converted to Draft 2020-12 JSON Schema at `internal/network/schemas/agent_network.schema.json` |
 
 ## Compatibility Targets

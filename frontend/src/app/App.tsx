@@ -481,7 +481,7 @@ export function App() {
                     />
                   )}
                   {tab === 'policy' && <PolicyLab activeScanId={activeScan?.id} />}
-                  {tab === 'sandbox' && <SandboxPanel />}
+                  {tab === 'sandbox' && <SandboxPanel onOpenAssistant={() => setTab('assistant')} />}
                   {tab === 'compare' && <ScanComparison scans={scans} />}
                   {tab === 'assistant' && <AssistantPanel scan={activeScan} findings={findings} />}
                   {tab === 'settings' && <SettingsPanel />}
