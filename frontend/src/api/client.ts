@@ -272,19 +272,15 @@ function normalizeGeminiBase(baseUrl: string): string {
   return b.endsWith('/openai') ? b.slice(0, -'/openai'.length) : b;
 }
 
-function pickUsableModel(kind: 'gemini' | 'openai_compatible', models: string[]): string {
-  for (const m of models) {
-    const lm = m.toLowerCase();
-    if (kind === 'gemini') {
-      if (lm.includes('embed') || lm.includes('tts') || lm.includes('imagen') || lm.includes('veo') || lm.includes('robotics') || lm.includes('audio')) {
-        continue;
-      }
-      if (lm.includes('flash-lite')) return m;
-    } else if (!lm.includes('embed')) {
-      return m;
-    }
+const NON_CHAT_MODEL_PATTERN = /(embed|whisper|tts|orpheus|imagen|veo|robotics|audio|prompt-guard|safeguard|guard)/i;
+
+export function pickUsableModel(kind: 'gemini' | 'openai_compatible', models: string[]): string {
+  const usable = models.filter((m) => !NON_CHAT_MODEL_PATTERN.test(m));
+  if (kind === 'gemini') {
+    const flashLite = usable.find((m) => /flash-lite/i.test(m));
+    if (flashLite) return flashLite;
   }
-  return models[0] || '';
+  return usable[0] || models[0] || '';
 }
 
 function redactKeys(msg: string, keys: string[]): string {

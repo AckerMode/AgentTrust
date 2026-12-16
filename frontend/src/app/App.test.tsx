@@ -6,7 +6,7 @@ import { FindingsPanel } from '../features/findings/FindingsPanel';
 import { GraphExplorer } from '../features/graph/GraphExplorer';
 import { PolicyLab } from '../features/policies/PolicyLab';
 import { SandboxPanel } from '../features/sandbox/SandboxPanel';
-import { formatModelNetworkError } from '../api/client';
+import { formatModelNetworkError, pickUsableModel } from '../api/client';
 import type { AgentRecord, CapabilityRecord, NormalizedGraph, ScanRun } from '../types/agenttrust';
 
 describe('AgentTrust Workbench UI', () => {
@@ -457,12 +457,13 @@ describe('AgentTrust Workbench UI', () => {
     expect(await screen.findByText('Copied')).toBeInTheDocument();
   });
 
-  it('explains loopback fetch errors clearly and redacts API keys', () => {
+  it('explains loopback fetch errors clearly, skips non-chat models, and redacts API keys', () => {
     const loopMsg = formatModelNetworkError('Failed to fetch', 'http://127.0.0.1:11434/v1', ['secret-key-1']);
     expect(loopMsg).toMatch(/Cannot reach local endpoint/i);
     expect(loopMsg).toMatch(/127\.0\.0\.1:11434/);
     const redacted = formatModelNetworkError('Error with secret-key-1 upstream', 'https://api.openai.com/v1', ['secret-key-1']);
     expect(redacted).not.toContain('secret-key-1');
     expect(redacted).toContain('[REDACTED]');
+    expect(pickUsableModel('openai_compatible', ['whisper-large-v3', 'canopylabs/orpheus-v1-english', 'meta-llama/llama-prompt-guard-2-86m', 'openai/gpt-oss-20b'])).toBe('openai/gpt-oss-20b');
   });
 });

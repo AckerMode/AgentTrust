@@ -191,6 +191,13 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
           </button>
           <button
             type="button"
+            onClick={() => saveProfile({ ...profile, label: 'Groq Cloud', providerMode: 'openai_compatible', baseUrl: 'https://api.groq.com/openai/v1', model: '' })}
+            className="at-btn-outline"
+          >
+            Preset: Groq Cloud
+          </button>
+          <button
+            type="button"
             onClick={() => saveProfile({ ...profile, label: 'OpenRouter / Cloud', providerMode: 'openai_compatible', baseUrl: 'https://openrouter.ai/api/v1', model: '' })}
             className="at-btn-outline"
           >
@@ -236,7 +243,23 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
             <label className="block font-medium mb-1">
               API Key(s) {browserKeyCount > 1 ? `(${browserKeyCount} keys: rotation active)` : '(optional; comma-separated to rotate)'}
             </label>
-            <input type="password" value={profile.apiKey} placeholder="Optional single key or key1,key2" onChange={(e) => saveProfile({ ...profile, apiKey: e.target.value })} className="at-input font-mono" />
+            <input
+              type="password"
+              value={profile.apiKey}
+              placeholder="Optional single key or key1,key2"
+              onChange={(e) => {
+                const rawKey = e.target.value;
+                const firstKey = rawKey.trim().split(/[\n,;]+/)[0]?.trim() || '';
+                if (/^gsk_/i.test(firstKey) && (!profile.baseUrl || profile.baseUrl === DEFAULT_PROFILE.baseUrl)) {
+                  saveProfile({ ...profile, label: 'Groq Cloud', providerMode: 'openai_compatible', baseUrl: 'https://api.groq.com/openai/v1', apiKey: rawKey });
+                } else if (/^sk-or-/i.test(firstKey) && (!profile.baseUrl || profile.baseUrl === DEFAULT_PROFILE.baseUrl)) {
+                  saveProfile({ ...profile, label: 'OpenRouter / Cloud', providerMode: 'openai_compatible', baseUrl: 'https://openrouter.ai/api/v1', apiKey: rawKey });
+                } else {
+                  saveProfile({ ...profile, apiKey: rawKey });
+                }
+              }}
+              className="at-input font-mono"
+            />
           </div>
           <div>
             <label className="block font-medium mb-1">Timeout (seconds)</label>
