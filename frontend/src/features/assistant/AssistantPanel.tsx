@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Bot, CheckCircle2, KeyRound, Trash2, Zap } from 'lucide-react';
-import { api, askModelExplanation, parseApiKeys, testModelConnection } from '../../api/client';
+import { api, askModelExplanation, parseApiKeys, pickUsableModel, testModelConnection } from '../../api/client';
 import type { EnvLLMStatus, Finding, ModelProfile, ScanRun } from '../../types/agenttrust';
 
 const DEFAULT_PROFILE: ModelProfile = {
@@ -86,7 +86,10 @@ export const AssistantPanel: React.FC<{ scan: ScanRun | null; findings: Finding[
       const res = await testModelConnection(profile);
       setConnStatus(res);
       if (res.ok && !profile.model && res.models.length > 0) {
-        saveProfile({ ...profile, model: res.models[0] });
+        const kind = profile.providerMode === 'gemini' || profile.baseUrl.toLowerCase().includes('generativelanguage.googleapis.com')
+          ? 'gemini'
+          : 'openai_compatible';
+        saveProfile({ ...profile, model: pickUsableModel(kind, res.models) });
       }
     } finally {
       setTesting(false);
