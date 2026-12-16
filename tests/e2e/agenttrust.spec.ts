@@ -119,7 +119,7 @@ test.describe('AgentTrust Full E2E Workbench, Ollama Mode B & Cross-Origin Inter
       if (available.length === 0) {
         throw new Error('No local models installed in Ollama');
       }
-      ollamaModel = available.find((m) => !/embed/i.test(m)) || available[0];
+      ollamaModel = available.find((m) => /(qwen3\.5-fast|2b|mini|small)/i.test(m)) || available.find((m) => !/embed/i.test(m)) || available[0];
     }
 
     const callerManifest = {
@@ -317,7 +317,7 @@ window.__callerBooted = booted;
     await page.getByRole('button', { name: /Evaluate Policy Deterministically/i }).click();
     await expect(page.getByText(/Decision: REQUIRE_APPROVAL/i)).toBeVisible({ timeout: 10_000 });
 
-    await page.getByRole('button', { name: /AI Assistant/i }).click();
+    await page.getByRole('button', { name: /^AI Assistant$/i }).click();
     console.log('[e2e] step5: AI assistant cloud + ollama');
     await page.getByRole('button', { name: /Preset: Cloud OpenAI-Compatible/i }).click();
     await page.getByRole('button', { name: /Test Connection/i }).click();
@@ -329,7 +329,7 @@ window.__callerBooted = booted;
     await expect(page.getByText(/Connected \(/i)).toBeVisible({ timeout: 10_000 });
 
     await page.getByRole('button', { name: /Explain Deterministic Findings/i }).click();
-    await expect(page.getByText(/AI-Generated Explanation/i)).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/AI-Generated Explanation/i)).toBeVisible({ timeout: 130_000 });
 
     // Exercise live Sandbox execution using the active Ollama BYOK profile before deleting it.
     await page.getByRole('button', { name: /^Sandbox$/i }).click();
@@ -342,11 +342,11 @@ window.__callerBooted = booted;
     await page.locator('#sandbox-consent-checkbox').check();
     await page.getByRole('button', { name: /3\. Approve & Execute Interaction/i }).click();
     await expect(page.getByText(/Execution Trace & Result/i)).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByText(/Agent Response/i)).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText(/Agent Response/i)).toBeVisible({ timeout: 135_000 });
     await expect(page.getByText(/Sandbox Interaction Audit Log \(1\)/i)).toBeVisible();
     await snap('06-sandbox-consent-execution.png');
 
-    await page.getByRole('button', { name: /AI Assistant/i }).click();
+    await page.getByRole('button', { name: /^AI Assistant$/i }).click();
     await page.getByRole('button', { name: /Delete Saved Profile/i }).click();
 
     await page.getByRole('button', { name: /Dashboard & Scans/i }).click();
@@ -414,7 +414,7 @@ window.__callerBooted = booted;
     }
 
     const video = page.video();
-    if (video) {
+    if (video && process.env.AGENTTRUST_CAPTURE_VIDEO === '1') {
       await page.close();
       await video.saveAs(path.resolve('docs/demo-recording.webm'));
     }

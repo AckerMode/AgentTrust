@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -221,5 +222,38 @@ func TestOrchestrator_ExpandPeerPreservesNetworksAndGraph(t *testing.T) {
 				t.Fatalf("orphaned edge destination %q; nodes=%+v", e.DestinationNode, nodeSet)
 			}
 		}
+	}
+}
+
+func TestStartScanRejectsWhenQueueFull(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	cfg := config.Config{
+		ProfileVersion:     "0.3",
+		AllowLoopback:      true,
+		MaxConcurrentScans: 1,
+		MaxRedirects:       2,
+		MaxResponseBytes:   1 << 20,
+		HTTPTimeout:        5 * time.Second,
+		TotalTimeout:       10 * time.Second,
+	}
+	orch := NewOrchestrator(cfg, st, fetch.NewClient(2, 1, nil), rules.DefaultRegistry(), events.NewHub(), nil)
+	orch.mu.Lock()
+	for i := 0; i < 8; i++ {
+		orch.active[string(rune('a'+i))] = func() {}
+	}
+	orch.mu.Unlock()
+
+	_, err = orch.StartScan(context.Background(), ScanRequest{
+		TargetURL: "https://example.org/agent",
+		Mode:      "passive",
+	})
+	var fe *fetch.FetchError
+	if !errors.As(err, &fe) || fe.Code != model.ErrScanQueueFull {
+		t.Fatalf("expected ErrScanQueueFull when queue is full, got %v", err)
 	}
 }

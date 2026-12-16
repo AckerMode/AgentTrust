@@ -20,7 +20,6 @@ import (
 	"github.com/agenttrust/agenttrust/internal/diff"
 	"github.com/agenttrust/agenttrust/internal/events"
 	"github.com/agenttrust/agenttrust/internal/fetch"
-	"github.com/agenttrust/agenttrust/internal/graph"
 	"github.com/agenttrust/agenttrust/internal/llm"
 	"github.com/agenttrust/agenttrust/internal/model"
 	"github.com/agenttrust/agenttrust/internal/policy"
@@ -341,7 +340,11 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var fe *fetch.FetchError
 		if errors.As(err, &fe) {
-			writeErr(w, r, http.StatusBadRequest, string(fe.Code), fe.Message)
+			status := http.StatusBadRequest
+			if fe.Code == model.ErrScanQueueFull {
+				status = http.StatusTooManyRequests
+			}
+			writeErr(w, r, status, string(fe.Code), fe.Message)
 			return
 		}
 		writeErr(w, r, http.StatusInternalServerError, "SCAN_START_FAILED", "failed to schedule scan")
@@ -581,6 +584,8 @@ func (s *Server) handleScanEventsSSE(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusInternalServerError, "STREAMING_UNSUPPORTED", "streaming unsupported")
 		return
 	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -1240,6 +1245,3 @@ func (l *authRateLimiter) reset(ip string) {
 	defer l.mu.Unlock()
 	delete(l.entries, ip)
 }
-
-// Keep graph import referenced if needed cleanly.
-var _ = graph.Build

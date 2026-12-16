@@ -120,6 +120,21 @@ func (o *Orchestrator) StartScan(ctx context.Context, req ScanRequest) (*model.S
 	now := time.Now().UTC()
 	retain := o.cfg.StoreRawArtifacts || req.Options.RetainRawArtifacts
 
+	maxPending := o.cfg.MaxConcurrentScans * 4
+	if maxPending < 8 {
+		maxPending = 8
+	}
+	scanCtx, cancel := context.WithTimeout(context.Background(), o.cfg.TotalTimeout)
+
+	o.mu.Lock()
+	if len(o.active) >= maxPending {
+		o.mu.Unlock()
+		cancel()
+		return nil, &fetch.FetchError{Code: model.ErrScanQueueFull, Message: "scanner queue is currently full; please retry shortly"}
+	}
+	o.active[scanID] = cancel
+	o.mu.Unlock()
+
 	run := model.ScanRun{
 		ID:                   scanID,
 		TargetURL:            parsed.String(),
@@ -140,16 +155,15 @@ func (o *Orchestrator) StartScan(ctx context.Context, req ScanRequest) (*model.S
 	}
 
 	if err := o.store.CreateScan(ctx, run); err != nil {
+		o.mu.Lock()
+		delete(o.active, scanID)
+		o.mu.Unlock()
+		cancel()
 		return nil, fmt.Errorf("creating scan record: %w", err)
 	}
 
 	seq := 1
 	o.emit(context.Background(), scanID, &seq, "scan_stage", string(model.StatusQueued), "Scan queued", 5, nil)
-
-	scanCtx, cancel := context.WithTimeout(context.Background(), o.cfg.TotalTimeout)
-	o.mu.Lock()
-	o.active[scanID] = cancel
-	o.mu.Unlock()
 
 	o.wg.Add(1)
 	go func() {

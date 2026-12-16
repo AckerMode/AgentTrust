@@ -45,6 +45,7 @@ const (
 	ErrRuleEngineFailure   ErrorCode = "RULE_ENGINE_FAILURE"
 	ErrDatabaseFailure     ErrorCode = "DATABASE_FAILURE"
 	ErrCancelledScan       ErrorCode = "CANCELLED_SCAN"
+	ErrScanQueueFull       ErrorCode = "SCAN_QUEUE_FULL"
 )
 
 type Severity string
