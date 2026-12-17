@@ -26,6 +26,7 @@ frontend/public/
 playwright-report/
 test-results/
 docs/demo-recording.webm
+docs/demo-recording*.mp4
 
 # Upstream clones (re-fetched from docs/upstream-versions.md)
 tools/upstream-neuro-san/

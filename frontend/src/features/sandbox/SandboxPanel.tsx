@@ -7,6 +7,8 @@ const LILIGHT_STORAGE_KEY = 'agenttrust_lilight_guardrail';
 
 interface StoredLiLightProfile {
   enabled: boolean;
+  guardEnabled: boolean;
+  stepsEnabled: boolean;
   apiKey: string;
   workflowId: string;
   stepKey: string;
@@ -29,6 +31,8 @@ function readStoredLiLightProfile(): StoredLiLightProfile {
       const parsed = JSON.parse(raw);
       return {
         enabled: Boolean(parsed?.enabled),
+        guardEnabled: parsed?.guardEnabled === undefined ? true : Boolean(parsed.guardEnabled),
+        stepsEnabled: parsed?.stepsEnabled === undefined ? true : Boolean(parsed.stepsEnabled),
         apiKey: typeof parsed?.apiKey === 'string' ? parsed.apiKey : '',
         workflowId: typeof parsed?.workflowId === 'string' ? parsed.workflowId : '',
         stepKey: typeof parsed?.stepKey === 'string' ? parsed.stepKey : '',
@@ -40,6 +44,8 @@ function readStoredLiLightProfile(): StoredLiLightProfile {
   } catch {}
   return {
     enabled: false,
+    guardEnabled: true,
+    stepsEnabled: true,
     apiKey: '',
     workflowId: '',
     stepKey: '',
@@ -146,6 +152,8 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
   const [showStandaloneFrame, setShowStandaloneFrame] = useState(false);
   const initialLiLight = readStoredLiLightProfile();
   const [liLightEnabled, setLiLightEnabled] = useState(initialLiLight.enabled);
+  const [liLightGuardGate, setLiLightGuardGate] = useState(initialLiLight.guardEnabled);
+  const [liLightStepsCheckpoint, setLiLightStepsCheckpoint] = useState(initialLiLight.stepsEnabled);
   const [liLightApiKey, setLiLightApiKey] = useState(initialLiLight.apiKey);
   const [liLightWorkflowId, setLiLightWorkflowId] = useState(initialLiLight.workflowId);
   const [liLightStepKey, setLiLightStepKey] = useState(initialLiLight.stepKey);
@@ -170,6 +178,8 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         LILIGHT_STORAGE_KEY,
         JSON.stringify({
           enabled: liLightEnabled,
+          guardEnabled: liLightGuardGate,
+          stepsEnabled: liLightStepsCheckpoint,
           apiKey: liLightApiKey,
           workflowId: liLightWorkflowId,
           stepKey: liLightStepKey,
@@ -181,6 +191,8 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
     } catch {}
   }, [
     liLightEnabled,
+    liLightGuardGate,
+    liLightStepsCheckpoint,
     liLightApiKey,
     liLightWorkflowId,
     liLightStepKey,
@@ -366,6 +378,10 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
 
     const trimmedLLKey = liLightApiKey.trim();
     if (liLightEnabled) {
+      if (!liLightGuardGate && !liLightStepsCheckpoint) {
+        setErrMsg('Enable at least one LiLight check (/api/v1/guard or /api/v1/steps) or disable optional LiLight guardrails.');
+        return;
+      }
       if (!trimmedLLKey || (!trimmedLLKey.startsWith('ll_live_') && !trimmedLLKey.startsWith('ll_test_')) || trimmedLLKey.length < 12) {
         setErrMsg('Enter a valid LiLight API key (ll_live_...) in Runtime Execution Guardrails or disable optional LiLight guardrails.');
         return;
@@ -395,7 +411,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
     };
 
     try {
-      if (liLightEnabled) {
+      if (liLightEnabled && liLightGuardGate) {
         pushTrace(`[LILIGHT GUARD] Evaluating spend cap (${amtCents}c <= ${capCents}c) for workflow ${wfId}`);
         const guardRes = await api.callLiLightGuardrail({
           operation: 'guard',
@@ -415,7 +431,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         if (!allowed) {
           const reason = typeof guardRes.lilight?.reason === 'string' && guardRes.lilight.reason.trim()
             ? guardRes.lilight.reason
-            : 'Spend threshold exceeded max_auto_cents; human approval required on LiLight.';
+            : 'Spend threshold exceeded max_auto_cents or workspace policy; human approval required on LiLight.';
           pushTrace(`[LILIGHT GUARD] PAUSED (approval required${returnedApprovalId ? `: ${returnedApprovalId}` : ''}). External agent turn blocked.`);
           setLiLightNotice({
             kind: 'approval',
@@ -435,8 +451,10 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
           }, ...prev]);
           return;
         }
-        pushTrace('[LILIGHT GUARD] ALLOWED. Proceeding to idempotent execution checkpoint.');
+        pushTrace('[LILIGHT GUARD] ALLOWED. Proceeding to execution.');
+      }
 
+      if (liLightEnabled && liLightStepsCheckpoint) {
         pushTrace(`[LILIGHT STEPS:BEGIN] Checking/registering step_key=${stKey}`);
         const beginRes = await api.callLiLightGuardrail({
           operation: 'steps',
@@ -518,7 +536,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
       setReplyText(output);
       pushTrace('[COMPLETED] Interaction finished within finite execution bounds.');
 
-      if (liLightEnabled) {
+      if (liLightEnabled && liLightStepsCheckpoint) {
         try {
           const completeRes = await api.callLiLightGuardrail({
             operation: 'steps',
@@ -532,7 +550,11 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
               output_preview: output.slice(0, 500),
             },
           });
-          const receipt = String(completeRes.lilight?.receipt || completeRes.lilight?.step_key || stKey);
+          const receipt = completeRes.lilight?.receipt
+            ? String(completeRes.lilight.receipt)
+            : completeRes.lilight?.created_at_ms
+              ? `${stKey} (recorded @ ${completeRes.lilight.created_at_ms})`
+              : stKey;
           pushTrace(`[LILIGHT STEPS:COMPLETE] Receipt recorded (${receipt}).`);
           setLiLightNotice({
             kind: 'receipt',
@@ -752,6 +774,26 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
             </p>
             {liLightEnabled && (
               <div className="space-y-3 pt-1">
+                <div className="flex flex-wrap gap-4 text-xs">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      id="lilight-guard-checkbox"
+                      type="checkbox"
+                      checked={liLightGuardGate}
+                      onChange={(e) => setLiLightGuardGate(e.target.checked)}
+                    />
+                    <span>Enforce Spend &amp; Approval Gate (<code className="at-code-inline">/api/v1/guard</code>)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      id="lilight-steps-checkbox"
+                      type="checkbox"
+                      checked={liLightStepsCheckpoint}
+                      onChange={(e) => setLiLightStepsCheckpoint(e.target.checked)}
+                    />
+                    <span>Checkpoint Crash Recovery (<code className="at-code-inline">/api/v1/steps</code>)</span>
+                  </label>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="md:col-span-2">
                     <label htmlFor="lilight-api-key" className="block text-xs font-medium mb-1">
@@ -871,8 +913,16 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
                     </div>
                     <div>{liLightNotice.message}</div>
                     {liLightNotice.approvalId && (
-                      <div className="mt-1 font-mono text-xs">
-                        approval_id: {liLightNotice.approvalId}
+                      <div className="mt-1 font-mono text-xs flex flex-wrap items-center gap-2">
+                        <span>approval_id: {liLightNotice.approvalId}</span>
+                        <a
+                          href="https://lilight.ahixlight.com"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="at-link underline"
+                        >
+                          Approve in LiLight Dashboard
+                        </a>
                       </div>
                     )}
                     {liLightNotice.receipt && (
