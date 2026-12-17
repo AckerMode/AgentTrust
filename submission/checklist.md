@@ -1,4 +1,4 @@
-# AgentTrust — Pre-Submission Checklist
+# AgentTrust: Pre-Submission Checklist
 
 ## 1. Local Verification (Before Pushing / Deploying)
 - [x] Run `.\scripts\lint.ps1` (Go vet, gofmt, TypeScript `tsc --noEmit`)

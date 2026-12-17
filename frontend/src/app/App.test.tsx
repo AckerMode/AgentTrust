@@ -6,11 +6,13 @@ import { FindingsPanel } from '../features/findings/FindingsPanel';
 import { GraphExplorer } from '../features/graph/GraphExplorer';
 import { PolicyLab } from '../features/policies/PolicyLab';
 import { SandboxPanel } from '../features/sandbox/SandboxPanel';
+import { ScanLauncher } from '../features/scans/ScanLauncher';
 import { formatModelNetworkError, pickUsableModel } from '../api/client';
 import type { AgentRecord, CapabilityRecord, NormalizedGraph, ScanRun } from '../types/agenttrust';
 
 describe('AgentTrust Workbench UI', () => {
   beforeEach(() => {
+    sessionStorage.clear();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -465,5 +467,173 @@ describe('AgentTrust Workbench UI', () => {
     expect(redacted).not.toContain('secret-key-1');
     expect(redacted).toContain('[REDACTED]');
     expect(pickUsableModel('openai_compatible', ['whisper-large-v3', 'canopylabs/orpheus-v1-english', 'meta-llama/llama-prompt-guard-2-86m', 'openai/gpt-oss-20b'])).toBe('openai/gpt-oss-20b');
+  });
+
+  it('renders Dashboard zero-state quick action buttons and triggers callbacks', () => {
+    const onRunSelf = vi.fn();
+    const onDemo = vi.fn();
+    render(
+      <ScanLauncher
+        scans={[]}
+        activeScan={null}
+        onScanStarted={vi.fn()}
+        onSelectScan={vi.fn()}
+        onRefreshScans={vi.fn()}
+        onStaticResult={vi.fn()}
+        onRunSelfScan={onRunSelf}
+        onLoadDemoTopology={onDemo}
+        busyAction=""
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Run Live Self Scan/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Demo Topology \(Offline\)/i }));
+    expect(onRunSelf).toHaveBeenCalledTimes(1);
+    expect(onDemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('enforces LiLight BYOK guard pause, full guard/steps execution, and key clearing in SandboxPanel', async () => {
+    sessionStorage.setItem(
+      'agenttrust_model_profile',
+      JSON.stringify({
+        baseUrl: 'https://openrouter.ai/api/v1',
+        apiKey: 'sk-test-byok',
+        model: 'openai/gpt-oss-20b',
+        providerMode: 'openai_compatible',
+        maxTokens: 512,
+        timeoutSec: 30,
+      })
+    );
+
+    const guardrailCalls: any[] = [];
+    const engineLoadSpy = vi.fn(async () => {});
+    const engineRunSpy = vi.fn(async () => ({ text: 'Sandbox verified reply' }));
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/v1/session')) {
+          return new Response(JSON.stringify({ local_token: 'tok', authenticated: true, auth_required: false }), { status: 200 });
+        }
+        if (url.includes('/api/v1/policies/simulate')) {
+          return new Response(
+            JSON.stringify({
+              simulation_id: 'sim_ll',
+              decision: { final_decision: 'REQUIRE_APPROVAL', reason: 'External consent required', enforcement_scope_notice: 'Local gate' },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/api/v1/policies')) {
+          return new Response(JSON.stringify({ policies: [] }), { status: 200 });
+        }
+        if (url.includes('/api/v1/guardrails/lilight')) {
+          const payload = JSON.parse(String(init?.body || '{}'));
+          guardrailCalls.push(payload);
+          if (payload.operation === 'guard') {
+            if (!payload.approval_id) {
+              return new Response(
+                JSON.stringify({
+                  operation: 'guard',
+                  upstream_status: 200,
+                  lilight: { allowed: false, approval_id: 'apr_wait_1', reason: 'exceeds max_auto_cents' },
+                }),
+                { status: 200 }
+              );
+            }
+            return new Response(
+              JSON.stringify({ operation: 'guard', upstream_status: 200, lilight: { allowed: true } }),
+              { status: 200 }
+            );
+          }
+          if (payload.operation === 'steps' && payload.mode === 'begin') {
+            return new Response(
+              JSON.stringify({ operation: 'steps', upstream_status: 200, lilight: { cached: false } }),
+              { status: 200 }
+            );
+          }
+          return new Response(
+            JSON.stringify({ operation: 'steps', upstream_status: 200, lilight: { receipt: 'rcpt_99' } }),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith('/agent-manifest.json')) {
+          return new Response(
+            JSON.stringify({ networks: [{ name: 'demo', front_man: 'front', hocon: './demo.network.json' }] }),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith('/demo.network.json')) {
+          return new Response(
+            JSON.stringify({
+              max_steps: 4,
+              max_execution_seconds: 30,
+              tools: [{ name: 'front', function: { description: 'Front', parameters: { type: 'object', properties: {} } }, instructions: 'Hi' }],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    const fakeImporter = async (file: 'remote.js' | 'hocon.js' | 'kernel.js' | 'index.js') => {
+      if (file === 'index.js') {
+        class MockTraceBus extends EventTarget {}
+        class MockEngine {
+          top: any = { network: true };
+          slyData: Record<string, unknown> = {};
+          onConsent?: (info: any) => Promise<string>;
+          async loadTop() {
+            await engineLoadSpy();
+          }
+          async runTurn() {
+            return await engineRunSpy();
+          }
+        }
+        return { Engine: MockEngine, TraceBus: MockTraceBus };
+      }
+      // @ts-expect-error untyped upstream JS runtime module
+      if (file === 'remote.js') return import('../../../open-agentic/runtime/remote.js');
+      // @ts-expect-error untyped upstream JS runtime module
+      if (file === 'hocon.js') return import('../../../open-agentic/runtime/hocon.js');
+      // @ts-expect-error untyped upstream JS runtime module
+      return import('../../../open-agentic/runtime/kernel.js');
+    };
+
+    render(<SandboxPanel runtimeImporter={fakeImporter} />);
+    fireEvent.change(screen.getByLabelText(/Target Agent Network URL/i), { target: { value: 'https://partner.example/demo/' } });
+    fireEvent.click(screen.getByRole('button', { name: /1\. Pre-Flight Inspect/i }));
+    await screen.findByText(/2\. Pre-Flight Inspection & Policy Gate/i);
+
+    fireEvent.click(screen.getByLabelText(/explicitly approve running this interaction/i));
+    fireEvent.click(document.getElementById('lilight-enable-checkbox')!);
+    fireEvent.change(screen.getByLabelText(/LiLight API Key/i), { target: { value: 'll_live_TestVisitorKey12345' } });
+    fireEvent.change(screen.getByLabelText(/Step Key/i), { target: { value: 'step_demo_1' } });
+    fireEvent.change(screen.getByLabelText(/Action Cost/i), { target: { value: '1200' } });
+
+    // First run pauses at guard without invoking runtime
+    fireEvent.click(screen.getByRole('button', { name: /3\. Approve & Execute Interaction/i }));
+    expect(await screen.findByText(/LiLight Approval Required/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/apr_wait_1/).length).toBeGreaterThan(0);
+    expect(engineRunSpy).not.toHaveBeenCalled();
+
+    // Second run with populated approval_id passes guard -> steps begin -> runtime -> steps complete
+    fireEvent.click(screen.getByRole('button', { name: /3\. Approve & Execute Interaction/i }));
+    expect((await screen.findAllByText(/Sandbox verified reply/i)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/receipt: rcpt_99/i)).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain('ll_live_TestVisitorKey12345');
+    expect(engineRunSpy).toHaveBeenCalledTimes(1);
+    expect(guardrailCalls.map((c) => `${c.operation}:${c.mode || 'guard'}`)).toEqual([
+      'guard:guard',
+      'guard:guard',
+      'steps:begin',
+      'steps:complete',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: /Clear LiLight Key/i }));
+    const rawStored = sessionStorage.getItem('agenttrust_lilight_guardrail') || '';
+    expect(rawStored).not.toContain('ll_live_TestVisitorKey12345');
+    expect(JSON.parse(rawStored).apiKey).toBe('');
   });
 });

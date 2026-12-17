@@ -3,6 +3,58 @@ import { CheckCircle2, Lock, Play, ShieldAlert, ShieldCheck, Terminal, XCircle }
 import { api, parseApiKeys } from '../../api/client';
 import type { ModelProfile, PolicyDecision, PolicyProfile } from '../../types/agenttrust';
 
+const LILIGHT_STORAGE_KEY = 'agenttrust_lilight_guardrail';
+
+interface StoredLiLightProfile {
+  enabled: boolean;
+  apiKey: string;
+  workflowId: string;
+  stepKey: string;
+  amountCents: string;
+  maxAutoCents: string;
+  approvalId: string;
+}
+
+interface LiLightNotice {
+  kind: 'approval' | 'receipt' | 'error';
+  message: string;
+  approvalId?: string;
+  receipt?: string;
+}
+
+function readStoredLiLightProfile(): StoredLiLightProfile {
+  try {
+    const raw = sessionStorage.getItem(LILIGHT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        enabled: Boolean(parsed?.enabled),
+        apiKey: typeof parsed?.apiKey === 'string' ? parsed.apiKey : '',
+        workflowId: typeof parsed?.workflowId === 'string' ? parsed.workflowId : '',
+        stepKey: typeof parsed?.stepKey === 'string' ? parsed.stepKey : '',
+        amountCents: typeof parsed?.amountCents === 'string' ? parsed.amountCents : '0',
+        maxAutoCents: typeof parsed?.maxAutoCents === 'string' ? parsed.maxAutoCents : '500',
+        approvalId: typeof parsed?.approvalId === 'string' ? parsed.approvalId : '',
+      };
+    }
+  } catch {}
+  return {
+    enabled: false,
+    apiKey: '',
+    workflowId: '',
+    stepKey: '',
+    amountCents: '0',
+    maxAutoCents: '500',
+    approvalId: '',
+  };
+}
+
+function scrubSecretText(text: string, secret: string): string {
+  const s = secret.trim();
+  if (!s) return text;
+  return text.split(s).join('[REDACTED]');
+}
+
 interface RuntimeInspection {
   targetUrl: string;
   folderBase: string;
@@ -92,6 +144,50 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
   const [auditLog, setAuditLog] = useState<SandboxLogEntry[]>([]);
   const [policies, setPolicies] = useState<PolicyProfile[]>([]);
   const [showStandaloneFrame, setShowStandaloneFrame] = useState(false);
+  const initialLiLight = readStoredLiLightProfile();
+  const [liLightEnabled, setLiLightEnabled] = useState(initialLiLight.enabled);
+  const [liLightApiKey, setLiLightApiKey] = useState(initialLiLight.apiKey);
+  const [liLightWorkflowId, setLiLightWorkflowId] = useState(initialLiLight.workflowId);
+  const [liLightStepKey, setLiLightStepKey] = useState(initialLiLight.stepKey);
+  const [liLightAmountCents, setLiLightAmountCents] = useState(initialLiLight.amountCents);
+  const [liLightMaxAutoCents, setLiLightMaxAutoCents] = useState(initialLiLight.maxAutoCents);
+  const [liLightApprovalId, setLiLightApprovalId] = useState(initialLiLight.approvalId);
+  const [liLightNotice, setLiLightNotice] = useState<LiLightNotice | null>(null);
+
+  useEffect(() => {
+    try {
+      const hasAnyValue =
+        liLightEnabled ||
+        Boolean(liLightApiKey.trim()) ||
+        Boolean(liLightWorkflowId.trim()) ||
+        Boolean(liLightStepKey.trim()) ||
+        Boolean(liLightApprovalId.trim());
+      if (!hasAnyValue) {
+        sessionStorage.removeItem(LILIGHT_STORAGE_KEY);
+        return;
+      }
+      sessionStorage.setItem(
+        LILIGHT_STORAGE_KEY,
+        JSON.stringify({
+          enabled: liLightEnabled,
+          apiKey: liLightApiKey,
+          workflowId: liLightWorkflowId,
+          stepKey: liLightStepKey,
+          amountCents: liLightAmountCents,
+          maxAutoCents: liLightMaxAutoCents,
+          approvalId: liLightApprovalId,
+        })
+      );
+    } catch {}
+  }, [
+    liLightEnabled,
+    liLightApiKey,
+    liLightWorkflowId,
+    liLightStepKey,
+    liLightAmountCents,
+    liLightMaxAutoCents,
+    liLightApprovalId,
+  ]);
 
   useEffect(() => {
     api.listPolicies()
@@ -116,6 +212,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
     setTraceEvents([]);
     setConsentGranted(false);
     setInspection(null);
+    setLiLightNotice(null);
 
     let preParsed: URL;
     try {
@@ -223,6 +320,9 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         policyDecision,
         policyWarning,
       });
+      if (!liLightWorkflowId.trim() || liLightWorkflowId.startsWith('at_sandbox_')) {
+        setLiLightWorkflowId(`at_sandbox_${entry.name}`);
+      }
     } catch (err: any) {
       setErrMsg(err?.message || 'Pre-flight inspection failed (verify target CORS and valid Open Agentic Web artifacts).');
     } finally {
@@ -235,6 +335,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
     setErrMsg('');
     setReplyText('');
     setTraceEvents([]);
+    setLiLightNotice(null);
 
     if (inspection.validationErrors.length > 0) {
       setErrMsg(`Fail-closed: Invalid network rejected before execution (${inspection.validationErrors.join('; ')})`);
@@ -253,7 +354,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         status: 'DENIED',
         prompt,
         responsePreview: deniedMsg,
-        events: ['[POLICY] DENY — execution halted before external contact.'],
+        events: ['[POLICY] DENY: execution halted before external contact.'],
       }, ...prev]);
       return;
     }
@@ -263,6 +364,14 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
       return;
     }
 
+    const trimmedLLKey = liLightApiKey.trim();
+    if (liLightEnabled) {
+      if (!trimmedLLKey || (!trimmedLLKey.startsWith('ll_live_') && !trimmedLLKey.startsWith('ll_test_')) || trimmedLLKey.length < 12) {
+        setErrMsg('Enter a valid LiLight API key (ll_live_...) in Runtime Execution Guardrails or disable optional LiLight guardrails.');
+        return;
+      }
+    }
+
     const byok = readByokProfile();
     const keys = byok ? parseApiKeys(byok.apiKey) : [];
     if (!byok?.baseUrl) {
@@ -270,14 +379,97 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
       return;
     }
 
+    const wfId = (liLightWorkflowId || `at_sandbox_${inspection.networkName}`).trim();
+    const stKey = (liLightStepKey || `turn_${Date.now()}`).trim();
+    const amtCents = Math.max(0, Math.round(Number(liLightAmountCents) || 0));
+    const capCents = Math.max(0, Math.round(Number(liLightMaxAutoCents) || 0));
+    if (liLightEnabled && !liLightStepKey.trim()) {
+      setLiLightStepKey(stKey);
+    }
+
     setRunning(true);
     const localTrace: string[] = [];
     const pushTrace = (line: string) => {
-      localTrace.push(line);
+      localTrace.push(scrubSecretText(line, trimmedLLKey));
       setTraceEvents([...localTrace]);
     };
 
     try {
+      if (liLightEnabled) {
+        pushTrace(`[LILIGHT GUARD] Evaluating spend cap (${amtCents}c <= ${capCents}c) for workflow ${wfId}`);
+        const guardRes = await api.callLiLightGuardrail({
+          operation: 'guard',
+          api_key: trimmedLLKey,
+          workflow_id: wfId,
+          action: `sandbox:${inspection.frontAgent || inspection.networkName}`,
+          target: inspection.targetUrl,
+          amount_cents: amtCents,
+          max_auto_cents: capCents,
+          approval_id: liLightApprovalId.trim() || undefined,
+        });
+        const allowed = guardRes.lilight?.allowed !== false;
+        const returnedApprovalId = typeof guardRes.lilight?.approval_id === 'string' ? guardRes.lilight.approval_id : '';
+        if (returnedApprovalId) {
+          setLiLightApprovalId(returnedApprovalId);
+        }
+        if (!allowed) {
+          const reason = typeof guardRes.lilight?.reason === 'string' && guardRes.lilight.reason.trim()
+            ? guardRes.lilight.reason
+            : 'Spend threshold exceeded max_auto_cents; human approval required on LiLight.';
+          pushTrace(`[LILIGHT GUARD] PAUSED (approval required${returnedApprovalId ? `: ${returnedApprovalId}` : ''}). External agent turn blocked.`);
+          setLiLightNotice({
+            kind: 'approval',
+            message: reason,
+            approvalId: returnedApprovalId || undefined,
+          });
+          setAuditLog((prev) => [{
+            id: `sbx_${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            targetUrl: inspection.targetUrl,
+            origin: inspection.origin,
+            decision: 'LILIGHT_APPROVAL_REQUIRED',
+            status: 'DENIED',
+            prompt,
+            responsePreview: `${reason}${returnedApprovalId ? ` (approval_id=${returnedApprovalId})` : ''}`,
+            events: [...localTrace],
+          }, ...prev]);
+          return;
+        }
+        pushTrace('[LILIGHT GUARD] ALLOWED. Proceeding to idempotent execution checkpoint.');
+
+        pushTrace(`[LILIGHT STEPS:BEGIN] Checking/registering step_key=${stKey}`);
+        const beginRes = await api.callLiLightGuardrail({
+          operation: 'steps',
+          api_key: trimmedLLKey,
+          workflow_id: wfId,
+          mode: 'begin',
+          step_key: stKey,
+        });
+        if (beginRes.lilight?.cached && beginRes.lilight?.result !== undefined) {
+          const cachedText = typeof beginRes.lilight.result === 'string'
+            ? beginRes.lilight.result
+            : JSON.stringify(beginRes.lilight.result, null, 2);
+          setReplyText(cachedText);
+          pushTrace('[LILIGHT STEPS:BEGIN] Cache hit! Returning previously committed step result without duplicate execution.');
+          setLiLightNotice({
+            kind: 'receipt',
+            message: `Crash recovery cache hit for step ${stKey}: skipped duplicate external run.`,
+          });
+          setAuditLog((prev) => [{
+            id: `sbx_${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            targetUrl: inspection.targetUrl,
+            origin: inspection.origin,
+            decision: inspection.policyDecision?.final_decision || 'ALLOW_WITH_CONSENT',
+            status: 'SUCCEEDED',
+            prompt,
+            responsePreview: cachedText.slice(0, 280),
+            events: [...localTrace],
+          }, ...prev]);
+          return;
+        }
+      }
+
       const runtimeBase = `${window.location.origin}/open-agentic/runtime`;
       const { Engine, TraceBus } = await runtimeImporter('index.js');
 
@@ -326,6 +518,37 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
       setReplyText(output);
       pushTrace('[COMPLETED] Interaction finished within finite execution bounds.');
 
+      if (liLightEnabled) {
+        try {
+          const completeRes = await api.callLiLightGuardrail({
+            operation: 'steps',
+            api_key: trimmedLLKey,
+            workflow_id: wfId,
+            mode: 'complete',
+            step_key: stKey,
+            result: {
+              network: inspection.networkName,
+              origin: inspection.origin,
+              output_preview: output.slice(0, 500),
+            },
+          });
+          const receipt = String(completeRes.lilight?.receipt || completeRes.lilight?.step_key || stKey);
+          pushTrace(`[LILIGHT STEPS:COMPLETE] Receipt recorded (${receipt}).`);
+          setLiLightNotice({
+            kind: 'receipt',
+            message: `LiLight committed step receipt cleanly for ${stKey}.`,
+            receipt,
+          });
+        } catch (stepErr: any) {
+          const safeStepMsg = scrubSecretText(stepErr?.message || 'LiLight step completion failed.', trimmedLLKey);
+          pushTrace(`[LILIGHT STEPS:COMPLETE WARNING] ${safeStepMsg}`);
+          setLiLightNotice({
+            kind: 'error',
+            message: safeStepMsg,
+          });
+        }
+      }
+
       setAuditLog((prev) => [{
         id: `sbx_${Date.now()}`,
         timestamp: new Date().toISOString(),
@@ -338,7 +561,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         events: localTrace,
       }, ...prev]);
     } catch (err: any) {
-      const msg = err?.message || 'Sandbox runtime execution failed.';
+      const msg = scrubSecretText(err?.message || 'Sandbox runtime execution failed.', trimmedLLKey);
       setErrMsg(msg);
       pushTrace(`[FAILED] ${msg}`);
       setAuditLog((prev) => [{
@@ -498,6 +721,168 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
               <button type="button" onClick={onOpenAssistant} className="at-btn-outline text-xs">
                 {readByokProfile()?.baseUrl ? 'Change in AI Assistant' : 'Configure BYOK in AI Assistant'}
               </button>
+            )}
+          </div>
+
+          <div className="at-panel--chrome space-y-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  id="lilight-enable-checkbox"
+                  type="checkbox"
+                  checked={liLightEnabled}
+                  onChange={(e) => {
+                    setLiLightEnabled(e.target.checked);
+                    setLiLightNotice(null);
+                  }}
+                />
+                <span>Runtime Execution Guardrails (Optional LiLight BYOK)</span>
+              </label>
+              <a
+                href="https://lilight.ahixlight.com"
+                target="_blank"
+                rel="noreferrer"
+                className="at-link text-xs"
+              >
+                lilight.ahixlight.com
+              </a>
+            </div>
+            <p className="at-meta-micro">
+              Adds spend caps, human approval gates (<code className="at-code-inline">/api/v1/guard</code>), and idempotent crash-recovery receipts (<code className="at-code-inline">/api/v1/steps</code>) before executing external agents. Keys stay in browser <code className="at-code-inline">sessionStorage</code> and are forwarded only in-flight.
+            </p>
+            {liLightEnabled && (
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="md:col-span-2">
+                    <label htmlFor="lilight-api-key" className="block text-xs font-medium mb-1">
+                      LiLight API Key (BYOK <code className="at-code-inline">ll_live_...</code>)
+                    </label>
+                    <input
+                      id="lilight-api-key"
+                      type="password"
+                      value={liLightApiKey}
+                      onChange={(e) => setLiLightApiKey(e.target.value)}
+                      placeholder="ll_live_..."
+                      autoComplete="off"
+                      className="at-input font-mono"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiLightApiKey('');
+                        setLiLightApprovalId('');
+                        setLiLightNotice(null);
+                        try {
+                          sessionStorage.removeItem(LILIGHT_STORAGE_KEY);
+                        } catch {}
+                      }}
+                      className="at-btn-outline w-full text-xs"
+                    >
+                      Clear LiLight Key
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <div>
+                    <label htmlFor="lilight-workflow-id" className="block text-xs font-medium mb-1">
+                      Workflow ID
+                    </label>
+                    <input
+                      id="lilight-workflow-id"
+                      type="text"
+                      value={liLightWorkflowId}
+                      onChange={(e) => setLiLightWorkflowId(e.target.value)}
+                      placeholder={`at_sandbox_${inspection.networkName}`}
+                      className="at-input font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="lilight-step-key" className="block text-xs font-medium mb-1">
+                      Step Key (Idempotency)
+                    </label>
+                    <input
+                      id="lilight-step-key"
+                      type="text"
+                      value={liLightStepKey}
+                      onChange={(e) => setLiLightStepKey(e.target.value)}
+                      placeholder="auto-generated on run"
+                      className="at-input font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="lilight-amount-cents" className="block text-xs font-medium mb-1">
+                      Action Cost (cents)
+                    </label>
+                    <input
+                      id="lilight-amount-cents"
+                      type="number"
+                      min={0}
+                      value={liLightAmountCents}
+                      onChange={(e) => setLiLightAmountCents(e.target.value)}
+                      className="at-input font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="lilight-max-auto-cents" className="block text-xs font-medium mb-1">
+                      Max Auto-Approve (cents)
+                    </label>
+                    <input
+                      id="lilight-max-auto-cents"
+                      type="number"
+                      min={0}
+                      value={liLightMaxAutoCents}
+                      onChange={(e) => setLiLightMaxAutoCents(e.target.value)}
+                      className="at-input font-mono"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="lilight-approval-id" className="block text-xs font-medium mb-1">
+                    Approval ID (optional resume token after approval)
+                  </label>
+                  <input
+                    id="lilight-approval-id"
+                    type="text"
+                    value={liLightApprovalId}
+                    onChange={(e) => setLiLightApprovalId(e.target.value)}
+                    placeholder="Populated if guard requires human approval"
+                    className="at-input font-mono"
+                  />
+                </div>
+                {liLightNotice && (
+                  <div
+                    role="status"
+                    className={
+                      liLightNotice.kind === 'receipt'
+                        ? 'at-alert at-alert--safe'
+                        : liLightNotice.kind === 'approval'
+                          ? 'at-alert at-alert--warn'
+                          : 'at-alert at-alert--critical'
+                    }
+                  >
+                    <div className="font-semibold">
+                      {liLightNotice.kind === 'approval'
+                        ? 'LiLight Approval Required'
+                        : liLightNotice.kind === 'receipt'
+                          ? 'LiLight Step Receipt'
+                          : 'LiLight Guardrail Warning'}
+                    </div>
+                    <div>{liLightNotice.message}</div>
+                    {liLightNotice.approvalId && (
+                      <div className="mt-1 font-mono text-xs">
+                        approval_id: {liLightNotice.approvalId}
+                      </div>
+                    )}
+                    {liLightNotice.receipt && (
+                      <div className="mt-1 font-mono text-xs">
+                        receipt: {liLightNotice.receipt}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

@@ -161,7 +161,7 @@ func RenderMarkdown(rep FullReport) string {
 
 	fmt.Fprintf(&b, "\n## Findings (%d)\n\n", len(rep.Findings))
 	for _, f := range rep.Findings {
-		fmt.Fprintf(&b, "### [%s] %s — %s (`%s`)\n\n", f.Severity, esc(f.RuleID), esc(f.Title), f.Confidence)
+		fmt.Fprintf(&b, "### [%s] %s: %s (`%s`)\n\n", f.Severity, esc(f.RuleID), esc(f.Title), f.Confidence)
 		fmt.Fprintf(&b, "- **Affected Resource:** `%s`\n", esc(f.AffectedResource))
 		fmt.Fprintf(&b, "- **JSON Pointer:** `%s`\n", esc(f.JSONPointer))
 		fmt.Fprintf(&b, "- **Artifact Hash:** `%s`\n", esc(f.ArtifactHash))
@@ -192,7 +192,7 @@ var htmlReportTmpl = template.Must(template.New("agenttrust_report").Parse(`<!do
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>AgentTrust Security Report — {{.ScanTarget}}</title>
+<title>AgentTrust Security Report | {{.ScanTarget}}</title>
 <style>
   :root {
     --primary: #0057d2;
@@ -242,7 +242,7 @@ var htmlReportTmpl = template.Must(template.New("agenttrust_report").Parse(`<!do
     </div>
 
     <div class="notice">
-      Observable static configuration assessment only — never a guarantee of runtime safety or malicious intent. Redacted evidence is shown below.
+      Observable static configuration assessment only, never a guarantee of runtime safety or malicious intent. Redacted evidence is shown below.
     </div>
 
     {{if .CategoryScores}}

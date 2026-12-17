@@ -45,3 +45,14 @@ func TestAccessPasswordToken(t *testing.T) {
 		t.Fatal("expected wrong instance secret to fail verification")
 	}
 }
+
+func TestRedactLiLightKey(t *testing.T) {
+	raw := "upstream failure using Bearer ll_live_abc123456789xyz token"
+	redacted, matches := ScanAndRedact(raw)
+	if len(matches) == 0 {
+		t.Fatal("expected lilight key to match redaction rules")
+	}
+	if redacted == raw {
+		t.Fatal("expected lilight key to be masked in redacted output")
+	}
+}

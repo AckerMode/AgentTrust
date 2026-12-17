@@ -1,6 +1,6 @@
 # AgentTrust Design System (`DESIGN.md`)
 
-This document is the local design authority for AgentTrust's frontend (`frontend/src/styles/tokens.css` and `components.css`). All colors, typography, spacing, borders, and surface rules live in CSS custom properties — never hardcode hex colors or inline style literals in `.tsx` components.
+This document is the local design authority for AgentTrust's frontend (`frontend/src/styles/tokens.css` and `components.css`). All colors, typography, spacing, borders, and surface rules live in CSS custom properties; never hardcode hex colors or inline style literals in `.tsx` components.
 
 ## 1. Workbench Chrome & Light Surfaces (SAP-Derived Baseline)
 - Brand & Interactive Primary: `#0057d2` (`--color-primary`), `#0040b0` (`--color-primary-deep`), `#022879` (`--color-navy`).
@@ -36,4 +36,4 @@ Used by the **Agent Topology Map** (`GraphExplorer.tsx`) and ready for phased ro
 - **Peripheral / Tool / MCP / External Node:** `64px` circular node with segmented outer ring, status icon (`CheckCircle2`, `AlertTriangle`, `XCircle`), and crisp label underneath.
 - **Left Topology Sidebar (`300px` desktop, stacked mobile):**
   1. `DISCOVERED AGENTS & BOUNDARIES` list with status icon, label, and `Healthy` / `Warning (N)` / `Critical (N)` indicator.
-  2. `STATUS` & `TOPOLOGY FLOW` card backed strictly by real scan/graph metrics (Trust Score, Coverage, Node/Edge counts, External/Unresolved counts, Scan Duration — zero fabricated throughput numbers).
+  2. `STATUS` & `TOPOLOGY FLOW` card backed strictly by real scan/graph metrics (Trust Score, Coverage, Node/Edge counts, External/Unresolved counts, Scan Duration, with zero fabricated throughput numbers).

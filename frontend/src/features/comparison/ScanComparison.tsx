@@ -103,7 +103,7 @@ export const ScanComparison: React.FC<{ scans: ScanRun[] }> = ({ scans }) => {
               <ul className="space-y-1.5 text-xs">
                 {result.changes.map((c, i) => (
                   <li key={i} className="at-panel--chrome flex flex-wrap justify-between gap-2">
-                    <span><strong className="font-mono">{c.change_type}</strong> · <code className="at-code-inline">{c.resource}</code> — {c.detail}</span>
+                    <span><strong className="font-mono">{c.change_type}</strong> · <code className="at-code-inline">{c.resource}</code>: {c.detail}</span>
                     {(c.before || c.after) && (
                       <span className="font-mono at-meta-micro" title={`${c.before || ''} → ${c.after || ''}`}>
                         {c.before?.slice(0, 14)} → {c.after?.slice(0, 14)}

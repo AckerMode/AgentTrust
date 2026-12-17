@@ -32,6 +32,9 @@ interface Props {
     capabilities: CapabilityRecord[];
     label: string;
   }) => void;
+  onRunSelfScan?: () => void;
+  onLoadDemoTopology?: () => void;
+  busyAction?: 'self' | 'demo' | '';
 }
 
 function normalizeTargetPreview(raw: string) {
@@ -71,6 +74,9 @@ export const ScanLauncher: React.FC<Props> = ({
   onRefreshScans,
   onScanDeleted,
   onStaticResult,
+  onRunSelfScan,
+  onLoadDemoTopology,
+  busyAction = '',
 }) => {
   const [urlInput, setUrlInput] = useState('');
   const [allowHttp, setAllowHttp] = useState(false);
@@ -311,7 +317,7 @@ export const ScanLauncher: React.FC<Props> = ({
           </div>
           <div className="at-stat-card">
             <div className="at-meta-micro">Avg Trust Score</div>
-            <div className="at-stat-value">{overview.assessedCount > 0 ? `${overview.avgTrust}` : '—'}</div>
+            <div className="at-stat-value">{overview.assessedCount > 0 ? `${overview.avgTrust}` : '--'}</div>
             <div className="at-meta-micro">{overview.assessedCount > 0 ? 'Out of 100' : 'No assessed scans'}</div>
           </div>
         </div>
@@ -323,14 +329,44 @@ export const ScanLauncher: React.FC<Props> = ({
                 <h3 className="text-sm font-medium">Trust Score Distribution</h3>
                 <span className="at-meta-micro">Observed scans</span>
               </div>
-              <div className="at-empty-state">No scan telemetry yet.</div>
+              <div className="at-empty-state space-y-3">
+                <p>No persisted scans yet. Launch a quick scan to populate Trust Score telemetry.</p>
+                {(onRunSelfScan || onLoadDemoTopology) && (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {onRunSelfScan && (
+                      <button
+                        type="button"
+                        onClick={onRunSelfScan}
+                        disabled={Boolean(busyAction)}
+                        className="at-btn-primary"
+                      >
+                        <Play className="w-4 h-4" />
+                        {busyAction === 'self' ? 'Running Live Self Scan...' : 'Run Live Self Scan'}
+                      </button>
+                    )}
+                    {onLoadDemoTopology && (
+                      <button
+                        type="button"
+                        onClick={onLoadDemoTopology}
+                        disabled={Boolean(busyAction)}
+                        className="at-btn-outline"
+                      >
+                        <FileCode2 className="w-4 h-4" />
+                        {busyAction === 'demo' ? 'Loading Demo Topology...' : 'Load Demo Topology (Offline)'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="at-panel">
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-sm font-medium">6-Category Trust Breakdown (% of Weight)</h3>
                 <span className="at-meta-micro">Across assessed scans</span>
               </div>
-              <div className="at-empty-state">Run a scan to view 6-category posture scores.</div>
+              <div className="at-empty-state">
+                Run a scan or load AgentTrust&apos;s built-in offline demo topology to populate category posture scores.
+              </div>
             </div>
           </div>
         ) : (
@@ -552,7 +588,7 @@ export const ScanLauncher: React.FC<Props> = ({
                     <td className="font-mono text-xs">{s.status}</td>
                     <td>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold">{s.insufficient_evidence ? '—' : `${s.trust_score}/100`}</span>
+                        <span className="font-mono font-bold">{s.insufficient_evidence ? 'N/A' : `${s.trust_score}/100`}</span>
                         <TrustBadge score={s.trust_score} classification={s.trust_classification} insufficient={s.insufficient_evidence} />
                       </div>
                     </td>

@@ -228,6 +228,28 @@ export const api = {
       '/api/v1/assistant/env/explain',
       { method: 'POST', body: JSON.stringify(payload) }
     ),
+
+  callLiLightGuardrail: (payload: {
+    operation: 'guard' | 'steps';
+    api_key: string;
+    workflow_id: string;
+    action?: string;
+    target?: string;
+    amount_cents?: number;
+    max_auto_cents?: number;
+    approval_id?: string;
+    mode?: 'begin' | 'complete';
+    step_key?: string;
+    result?: unknown;
+  }) =>
+    apiFetch<{
+      operation: 'guard' | 'steps';
+      upstream_status: number;
+      lilight: Record<string, any>;
+    }>('/api/v1/guardrails/lilight', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 // Perform a genuine cross-origin browser fetch probe for retrieved public artifacts.

@@ -433,6 +433,9 @@ export function App() {
                     setArtifacts([]);
                     setTab('findings');
                   }}
+                  onRunSelfScan={handleRunSelfScan}
+                  onLoadDemoTopology={handleLoadDemoTopology}
+                  busyAction={quickActionBusy}
                 />
               )}
               {tab !== 'scans' && (

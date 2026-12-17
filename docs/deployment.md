@@ -9,7 +9,7 @@ AgentTrust supports both **single-binary local execution** (`bin\agenttrust.exe`
 
 ## 1. Deploy Go Backend on Render
 1. Push the `Project/` repository to GitHub (see `git init` steps in `submission/checklist.md`).
-2. Create a new **Web Service** on Render connected to your GitHub repo (using `render.yaml` / `docker/Dockerfile.api` — Go API + `/mcp` only, without building or hosting frontend UI assets on Render).
+2. Create a new **Web Service** on Render connected to your GitHub repo (using `render.yaml` / `docker/Dockerfile.api`, Go API + `/mcp` only, without building or hosting frontend UI assets on Render).
 3. Set these Environment Variables on Render:
    - `AGENTTRUST_ENV=release`
    - `AGENTTRUST_LISTEN_ADDR=0.0.0.0:8787`

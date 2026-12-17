@@ -31,6 +31,7 @@ var secretPatterns = []secretPattern{
 	{"openai_key", regexp.MustCompile(`\bsk-(?:proj-|svcacct-|ant-)?[A-Za-z0-9_-]{20,}\b`)},
 	{"openrouter_key", regexp.MustCompile(`\bsk-or-v1-[A-Za-z0-9]{20,}\b`)},
 	{"otari_key", regexp.MustCompile(`\botk_(?:v1_eu_)?[A-Za-z0-9_-]{16,}\b`)},
+	{"lilight_key", regexp.MustCompile(`\bll_(?:live|test)_[A-Za-z0-9_-]{12,}\b`)},
 	{"google_api_key", regexp.MustCompile(`\b(?:AIza[0-9A-Za-z_-]{30,}|AQ\.[0-9A-Za-z_-]{20,})\b`)},
 	{"github_token", regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{24,}\b`)},
 	{"aws_access_key", regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`)},

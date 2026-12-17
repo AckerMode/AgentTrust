@@ -315,7 +315,7 @@ export const PolicyLab: React.FC<{ activeScanId?: string }> = ({ activeScanId })
         {decision && (
           <div className="pt-3 border-t space-y-2 text-xs">
             <div className={`at-alert font-bold text-sm ${decAlertClass[decision.final_decision] || 'at-alert--info'}`}>
-              Decision: {decision.final_decision} — {decision.reason}
+              Decision: {decision.final_decision}: {decision.reason}
             </div>
             <div><strong>Matched Rules:</strong></div>
             <ul className="list-disc list-inside space-y-1 font-mono">

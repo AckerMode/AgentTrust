@@ -170,7 +170,7 @@ export const FindingsPanel: React.FC<Props> = ({
             <div className="at-meta-micro font-mono">{staticLabel || scan?.target_url}</div>
             <h2 className="at-subhead mt-0.5">{scan ? `Scan ${scan.id}` : staticLabel}</h2>
             <p className="at-meta-micro mt-1">
-              Trust Score is an observable configuration assessment (formula {sum?.risk_formula_version || 'v2.0.0'}) — never a guarantee of safety or runtime compromise probability.
+              Trust Score is an observable configuration assessment (formula {sum?.risk_formula_version || 'v2.0.0'}), never a guarantee of safety or runtime compromise probability.
             </p>
           </div>
           {scan && (
@@ -193,7 +193,7 @@ export const FindingsPanel: React.FC<Props> = ({
             <div className="at-stat-card">
               <div className="at-meta-micro">Trust Score</div>
               <div className="at-stat-value">
-                {sum.insufficient_evidence ? '—' : sum.trust_score}
+                {sum.insufficient_evidence ? 'N/A' : sum.trust_score}
                 <span className="at-meta-micro font-normal">/100</span>
               </div>
               <div className="mt-1">

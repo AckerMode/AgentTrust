@@ -35,17 +35,19 @@ const maxAPIRequestBytes = 2 << 20 // 2 MiB
 
 // Server encapsulates HTTP API routes, security middleware, Open Agentic Web static serving, and SPA serving.
 type Server struct {
-	cfg         config.Config
-	store       *store.Store
-	orch        *scan.Orchestrator
-	registry    *rules.Registry
-	hub         *events.Hub
-	mcpHandler  http.Handler
-	llmClient   *llm.Client
-	localToken  string
-	authLimiter *authRateLimiter
-	logger      *slog.Logger
-	mux         *http.ServeMux
+	cfg            config.Config
+	store          *store.Store
+	orch           *scan.Orchestrator
+	registry       *rules.Registry
+	hub            *events.Hub
+	mcpHandler     http.Handler
+	llmClient      *llm.Client
+	localToken     string
+	authLimiter    *authRateLimiter
+	logger         *slog.Logger
+	mux            *http.ServeMux
+	lilightBaseURL string
+	lilightHTTP    *http.Client
 }
 
 func NewServer(
@@ -59,17 +61,19 @@ func NewServer(
 	logger *slog.Logger,
 ) *Server {
 	s := &Server{
-		cfg:         cfg,
-		store:       st,
-		orch:        orch,
-		registry:    reg,
-		hub:         hub,
-		mcpHandler:  mcpHandler,
-		llmClient:   llm.NewClient(cfg),
-		localToken:  localToken,
-		authLimiter: newAuthRateLimiter(10, time.Minute),
-		logger:      logger,
-		mux:         http.NewServeMux(),
+		cfg:            cfg,
+		store:          st,
+		orch:           orch,
+		registry:       reg,
+		hub:            hub,
+		mcpHandler:     mcpHandler,
+		llmClient:      llm.NewClient(cfg),
+		localToken:     localToken,
+		authLimiter:    newAuthRateLimiter(10, time.Minute),
+		logger:         logger,
+		mux:            http.NewServeMux(),
+		lilightBaseURL: defaultLiLightBaseURL,
+		lilightHTTP:    newLiLightHTTPClient(),
 	}
 	s.registerRoutes()
 	return s
@@ -130,6 +134,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/assistant/env", s.handleEnvLLMStatus)
 	s.mux.HandleFunc("POST /api/v1/assistant/env/test", s.handleEnvLLMTest)
 	s.mux.HandleFunc("POST /api/v1/assistant/env/explain", s.handleEnvLLMExplain)
+
+	// Allowlisted optional external guardrail forwarding proxy (BYOK visitor key in request only; never stored/logged)
+	s.mux.HandleFunc("POST /api/v1/guardrails/lilight", s.handleLiLightGuardrail)
 
 	// MCP Endpoint
 	if s.cfg.EnableMCP && s.mcpHandler != nil {
@@ -1066,7 +1073,7 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-AgentTrust-Token, Authorization")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-AgentTrust-Token, Authorization, X-LiLight-Key")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
 					return

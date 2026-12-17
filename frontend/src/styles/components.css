@@ -1,4 +1,4 @@
-/* AgentTrust Semantic Component & Band Styles — strictly consuming tokens.css */
+/* AgentTrust Semantic Component & Band Styles, strictly consuming tokens.css */
 
 /* Application Shell & Two-Storey Chrome */
 .at-app-shell {
@@ -452,7 +452,7 @@
   vertical-align: middle;
 }
 
-/* Badges & Alerts (Zero pills — 4px/8px corners) */
+/* Badges & Alerts (Zero pills, 4px/8px corners) */
 .at-badge {
   display: inline-flex;
   align-items: center;
