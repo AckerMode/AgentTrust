@@ -84,6 +84,7 @@ export function App() {
     auth_required: false,
     authenticated: true,
     public_demo_mode: false,
+    lilight_hosted_available: false,
     scanner_version: '0.3.0',
     profile_version: '0.3',
     allow_loopback: false,
@@ -484,7 +485,12 @@ export function App() {
                     />
                   )}
                   {tab === 'policy' && <PolicyLab activeScanId={activeScan?.id} />}
-                  {tab === 'sandbox' && <SandboxPanel onOpenAssistant={() => setTab('assistant')} />}
+                  {tab === 'sandbox' && (
+                    <SandboxPanel
+                      liLightHostedAvailable={Boolean(session.lilight_hosted_available)}
+                      onOpenAssistant={() => setTab('assistant')}
+                    />
+                  )}
                   {tab === 'compare' && <ScanComparison scans={scans} />}
                   {tab === 'assistant' && <AssistantPanel scan={activeScan} findings={findings} />}
                   {tab === 'settings' && <SettingsPanel />}

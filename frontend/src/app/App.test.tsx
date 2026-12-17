@@ -636,4 +636,94 @@ describe('AgentTrust Workbench UI', () => {
     expect(rawStored).not.toContain('ll_live_TestVisitorKey12345');
     expect(JSON.parse(rawStored).apiKey).toBe('');
   });
+
+  it('auto-enables judge-ready hosted LiLight steps checkpointing without requiring visitor key', async () => {
+    sessionStorage.setItem(
+      'agenttrust_model_profile',
+      JSON.stringify({
+        baseUrl: 'https://openrouter.ai/api/v1',
+        apiKey: 'sk-test-byok',
+        model: 'openai/gpt-oss-20b',
+        providerMode: 'openai_compatible',
+        maxTokens: 512,
+        timeoutSec: 30,
+      })
+    );
+
+    const hostedCalls: any[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/v1/session')) {
+          return new Response(
+            JSON.stringify({ local_token: 'tok', authenticated: true, auth_required: false, lilight_hosted_available: true }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/api/v1/policies/simulate')) {
+          return new Response(
+            JSON.stringify({
+              simulation_id: 'sim_hosted',
+              decision: { final_decision: 'REQUIRE_APPROVAL', reason: 'External consent required', enforcement_scope_notice: 'Local gate' },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/api/v1/policies')) {
+          return new Response(JSON.stringify({ policies: [] }), { status: 200 });
+        }
+        if (url.includes('/api/v1/guardrails/lilight')) {
+          const payload = JSON.parse(String(init?.body || '{}'));
+          hostedCalls.push(payload);
+          if (payload.mode === 'begin') {
+            return new Response(JSON.stringify({ operation: 'steps', key_mode: 'hosted', upstream_status: 200, lilight: { cached: false } }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ operation: 'steps', key_mode: 'hosted', upstream_status: 200, lilight: { recorded: true, created_at_ms: 1700000000000 } }), { status: 200 });
+        }
+        if (url.endsWith('/agent-manifest.json')) {
+          return new Response(JSON.stringify({ networks: [{ name: 'demo', front_man: 'front', hocon: './demo.network.json' }] }), { status: 200 });
+        }
+        if (url.endsWith('/demo.network.json')) {
+          return new Response(JSON.stringify({ max_steps: 4, max_execution_seconds: 30, tools: [{ name: 'front', function: { description: 'Front', parameters: { type: 'object', properties: {} } }, instructions: 'Hi' }] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    const fakeImporter = async (file: 'remote.js' | 'hocon.js' | 'kernel.js' | 'index.js') => {
+      if (file === 'index.js') {
+        class MockTraceBus extends EventTarget {}
+        class MockEngine {
+          top: any = { network: true };
+          slyData: Record<string, unknown> = {};
+          onConsent?: (info: any) => Promise<string>;
+          async loadTop() {}
+          async runTurn() {
+            return { text: 'Hosted guardrail verified reply' };
+          }
+        }
+        return { Engine: MockEngine, TraceBus: MockTraceBus };
+      }
+      // @ts-expect-error untyped upstream JS runtime module
+      if (file === 'remote.js') return import('../../../open-agentic/runtime/remote.js');
+      // @ts-expect-error untyped upstream JS runtime module
+      if (file === 'hocon.js') return import('../../../open-agentic/runtime/hocon.js');
+      // @ts-expect-error untyped upstream JS runtime module
+      return import('../../../open-agentic/runtime/kernel.js');
+    };
+
+    render(<SandboxPanel liLightHostedAvailable runtimeImporter={fakeImporter} />);
+    fireEvent.change(screen.getByLabelText(/Target Agent Network URL/i), { target: { value: 'https://partner.example/demo/' } });
+    fireEvent.click(screen.getByRole('button', { name: /1\. Pre-Flight Inspect/i }));
+    await screen.findByText(/2\. Pre-Flight Inspection & Policy Gate/i);
+
+    expect(screen.getByText(/Hosted Key Active/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/explicitly approve running this interaction/i));
+    fireEvent.click(screen.getByRole('button', { name: /3\. Approve & Execute Interaction/i }));
+
+    expect((await screen.findAllByText(/Hosted guardrail verified reply/i)).length).toBeGreaterThan(0);
+    expect(hostedCalls).toHaveLength(2);
+    expect(hostedCalls.every((c) => c.use_hosted_key === true && !c.api_key)).toBe(true);
+  });
 });

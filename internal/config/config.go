@@ -50,6 +50,7 @@ type Config struct {
 	LLMModel               string
 	LLMAPIKeys             []string
 	LLMTimeout             time.Duration
+	LiLightAPIKey          string
 }
 
 // Load reads optional .env in working directory and validates environment variables.
@@ -103,6 +104,7 @@ func Load() (Config, error) {
 		LLMModel:               getStr("AGENTTRUST_LLM_MODEL", ""),
 		LLMAPIKeys:             parseCSVList(getStr("AGENTTRUST_LLM_API_KEYS", getStr("AGENTTRUST_LLM_API_KEY", "")), true),
 		LLMTimeout:             time.Duration(getInt("AGENTTRUST_LLM_TIMEOUT_SECONDS", 60)) * time.Second,
+		LiLightAPIKey:          strings.TrimSpace(getStr("AGENTTRUST_LILIGHT_API_KEY", getStr("LILIGHT_API_KEY", ""))),
 	}
 
 	if err := cfg.Validate(); err != nil {

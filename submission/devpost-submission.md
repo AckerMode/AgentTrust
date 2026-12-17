@@ -41,7 +41,7 @@ Built directly on the official **Open Agentic Web MVP specification** (`cognizan
 ## Quick Judge Evaluation Guide
 1. Open `https://agenttrust-livid.vercel.app`. On first load, click **Run Live Self Scan** or **Load Demo Topology (Offline)** directly on `Dashboard & Scans`, `Findings`, or `Trust Graph`, or scan `https://pricing-beacon-hub.github.io/pricing_beacon`.
 2. Inspect the 6-category **Trust Score** (`Findings`), declared capabilities & redacted instructions (`Agents`), interactive **Agent Topology Map** (`Trust Graph`), and deterministic `ALLOW`/`REQUIRE_APPROVAL`/`DENY` simulator (`Policy Lab`).
-3. To test live LLM inference in **AI Assistant** or **Sandbox** (`https://pricing-beacon-hub.github.io/pricing_beacon`), supply any browser BYOK key (OpenRouter, Gemini, Groq, Otari) or local Ollama (`http://127.0.0.1:11434/v1`), and optionally toggle **Runtime Execution Guardrails (Optional LiLight BYOK)** in Sandbox with an `ll_live_...` key; keys remain strictly in browser `sessionStorage`.
+3. To test live LLM inference in **AI Assistant** or **Sandbox** (`https://pricing-beacon-hub.github.io/pricing_beacon`), supply any browser BYOK key (OpenRouter, Gemini, Groq, Otari) or local Ollama (`http://127.0.0.1:11434/v1`); when backend `AGENTTRUST_LILIGHT_API_KEY` is configured on Render, **Runtime Execution Guardrails** in Sandbox activates hosted LiLight crash-recovery checkpointing automatically (or accepts your own `ll_live_...` override), while keeping all keys invisible to the browser.
 
 ## What's Next
 - Community reputation feeds and signed provenance attestation verification.

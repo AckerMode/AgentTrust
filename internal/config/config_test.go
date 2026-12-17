@@ -16,6 +16,7 @@ func TestLoad_PublicHostingEnvAndValidation(t *testing.T) {
 	t.Setenv("AGENTTRUST_ALLOWED_ORIGINS", "https://agenttrust.vercel.app/, https://preview.example/")
 	t.Setenv("AGENTTRUST_ACCESS_PASSWORD", "strong-secret-pass")
 	t.Setenv("AGENTTRUST_PUBLIC_DEMO_MODE", "true")
+	t.Setenv("AGENTTRUST_LILIGHT_API_KEY", "  ll_live_hosted_config_test_1234  ")
 
 	cfg, err := Load()
 	if err != nil {
@@ -23,6 +24,9 @@ func TestLoad_PublicHostingEnvAndValidation(t *testing.T) {
 	}
 	if !cfg.PublicDemoMode || cfg.AccessPassword != "strong-secret-pass" {
 		t.Fatalf("expected PublicDemoMode=true and AccessPassword set, got %+v", cfg)
+	}
+	if cfg.LiLightAPIKey != "ll_live_hosted_config_test_1234" {
+		t.Fatalf("expected trimmed LiLightAPIKey, got %q", cfg.LiLightAPIKey)
 	}
 	if len(cfg.AllowedHosts) != 2 || cfg.AllowedHosts[0] != "agenttrust-api.onrender.com" {
 		t.Fatalf("unexpected AllowedHosts: %+v", cfg.AllowedHosts)

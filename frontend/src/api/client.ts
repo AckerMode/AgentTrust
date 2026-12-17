@@ -44,6 +44,7 @@ export interface SessionInfo {
   auth_required?: boolean;
   authenticated?: boolean;
   public_demo_mode?: boolean;
+  lilight_hosted_available?: boolean;
   scanner_version: string;
   profile_version: string;
   allow_loopback: boolean;
@@ -231,7 +232,8 @@ export const api = {
 
   callLiLightGuardrail: (payload: {
     operation: 'guard' | 'steps';
-    api_key: string;
+    api_key?: string;
+    use_hosted_key?: boolean;
     workflow_id: string;
     action?: string;
     target?: string;
@@ -244,6 +246,7 @@ export const api = {
   }) =>
     apiFetch<{
       operation: 'guard' | 'steps';
+      key_mode?: 'byok' | 'hosted';
       upstream_status: number;
       lilight: Record<string, any>;
     }>('/api/v1/guardrails/lilight', {

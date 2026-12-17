@@ -29,3 +29,5 @@ services:
         sync: false
       - key: AGENTTRUST_ALLOWED_ORIGINS
         sync: false
+      - key: AGENTTRUST_LILIGHT_API_KEY
+        sync: false

@@ -35,19 +35,20 @@ const maxAPIRequestBytes = 2 << 20 // 2 MiB
 
 // Server encapsulates HTTP API routes, security middleware, Open Agentic Web static serving, and SPA serving.
 type Server struct {
-	cfg            config.Config
-	store          *store.Store
-	orch           *scan.Orchestrator
-	registry       *rules.Registry
-	hub            *events.Hub
-	mcpHandler     http.Handler
-	llmClient      *llm.Client
-	localToken     string
-	authLimiter    *authRateLimiter
-	logger         *slog.Logger
-	mux            *http.ServeMux
-	lilightBaseURL string
-	lilightHTTP    *http.Client
+	cfg                  config.Config
+	store                *store.Store
+	orch                 *scan.Orchestrator
+	registry             *rules.Registry
+	hub                  *events.Hub
+	mcpHandler           http.Handler
+	llmClient            *llm.Client
+	localToken           string
+	authLimiter          *authRateLimiter
+	liLightHostedLimiter *authRateLimiter
+	logger               *slog.Logger
+	mux                  *http.ServeMux
+	lilightBaseURL       string
+	lilightHTTP          *http.Client
 }
 
 func NewServer(
@@ -61,19 +62,20 @@ func NewServer(
 	logger *slog.Logger,
 ) *Server {
 	s := &Server{
-		cfg:            cfg,
-		store:          st,
-		orch:           orch,
-		registry:       reg,
-		hub:            hub,
-		mcpHandler:     mcpHandler,
-		llmClient:      llm.NewClient(cfg),
-		localToken:     localToken,
-		authLimiter:    newAuthRateLimiter(10, time.Minute),
-		logger:         logger,
-		mux:            http.NewServeMux(),
-		lilightBaseURL: defaultLiLightBaseURL,
-		lilightHTTP:    newLiLightHTTPClient(),
+		cfg:                  cfg,
+		store:                st,
+		orch:                 orch,
+		registry:             reg,
+		hub:                  hub,
+		mcpHandler:           mcpHandler,
+		llmClient:            llm.NewClient(cfg),
+		localToken:           localToken,
+		authLimiter:          newAuthRateLimiter(10, time.Minute),
+		liLightHostedLimiter: newAuthRateLimiter(30, time.Minute),
+		logger:               logger,
+		mux:                  http.NewServeMux(),
+		lilightBaseURL:       defaultLiLightBaseURL,
+		lilightHTTP:          newLiLightHTTPClient(),
 	}
 	s.registerRoutes()
 	return s
@@ -158,15 +160,16 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		tok = s.localToken
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"local_token":      tok,
-		"auth_required":    authRequired,
-		"authenticated":    authed,
-		"public_demo_mode": s.cfg.PublicDemoMode,
-		"scanner_version":  config.ScannerVersion,
-		"profile_version":  s.cfg.ProfileVersion,
-		"env":              s.cfg.Env,
-		"allow_loopback":   s.cfg.AllowLoopback,
-		"mcp_enabled":      s.cfg.EnableMCP,
+		"local_token":              tok,
+		"auth_required":            authRequired,
+		"authenticated":            authed,
+		"public_demo_mode":         s.cfg.PublicDemoMode,
+		"lilight_hosted_available": strings.TrimSpace(s.cfg.LiLightAPIKey) != "",
+		"scanner_version":          config.ScannerVersion,
+		"profile_version":          s.cfg.ProfileVersion,
+		"env":                      s.cfg.Env,
+		"allow_loopback":           s.cfg.AllowLoopback,
+		"mcp_enabled":              s.cfg.EnableMCP,
 	})
 }
 
@@ -268,29 +271,30 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		llmSt.KeyCount = 0
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"env":                    s.cfg.Env,
-		"listen_addr":            s.cfg.ListenAddr,
-		"data_dir":               s.cfg.DataDir,
-		"profile_version":        s.cfg.ProfileVersion,
-		"allow_loopback":         s.cfg.AllowLoopback,
-		"auth_required":          s.cfg.AccessPassword != "",
-		"public_demo_mode":       s.cfg.PublicDemoMode,
-		"store_raw_artifacts":    s.cfg.StoreRawArtifacts,
-		"enable_mcp":             s.cfg.EnableMCP,
-		"mcp_rate_limit_per_min": s.cfg.MCPRateLimitPerMinute,
-		"max_concurrent_scans":   s.cfg.MaxConcurrentScans,
-		"max_concurrent_fetches": s.cfg.MaxConcurrentFetches,
-		"http_timeout_seconds":   int(s.cfg.HTTPTimeout.Seconds()),
-		"total_timeout_seconds":  int(s.cfg.TotalTimeout.Seconds()),
-		"max_response_bytes":     s.cfg.MaxResponseBytes,
-		"max_redirects":          s.cfg.MaxRedirects,
-		"max_agents_per_network": s.cfg.MaxAgentsPerNetwork,
-		"max_graph_edges":        s.cfg.MaxGraphEdges,
-		"llm_configured":         llmSt.Configured,
-		"llm_provider":           llmSt.Provider,
-		"llm_base_url":           llmSt.BaseURL,
-		"llm_model":              llmSt.Model,
-		"llm_key_count":          llmSt.KeyCount,
+		"env":                       s.cfg.Env,
+		"listen_addr":               s.cfg.ListenAddr,
+		"data_dir":                  s.cfg.DataDir,
+		"profile_version":           s.cfg.ProfileVersion,
+		"allow_loopback":            s.cfg.AllowLoopback,
+		"auth_required":             s.cfg.AccessPassword != "",
+		"public_demo_mode":          s.cfg.PublicDemoMode,
+		"store_raw_artifacts":       s.cfg.StoreRawArtifacts,
+		"enable_mcp":                s.cfg.EnableMCP,
+		"mcp_rate_limit_per_min":    s.cfg.MCPRateLimitPerMinute,
+		"max_concurrent_scans":      s.cfg.MaxConcurrentScans,
+		"max_concurrent_fetches":    s.cfg.MaxConcurrentFetches,
+		"http_timeout_seconds":      int(s.cfg.HTTPTimeout.Seconds()),
+		"total_timeout_seconds":     int(s.cfg.TotalTimeout.Seconds()),
+		"max_response_bytes":        s.cfg.MaxResponseBytes,
+		"max_redirects":             s.cfg.MaxRedirects,
+		"max_agents_per_network":    s.cfg.MaxAgentsPerNetwork,
+		"max_graph_edges":           s.cfg.MaxGraphEdges,
+		"llm_configured":            llmSt.Configured,
+		"llm_provider":              llmSt.Provider,
+		"llm_base_url":              llmSt.BaseURL,
+		"llm_model":                 llmSt.Model,
+		"llm_key_count":             llmSt.KeyCount,
+		"lilight_hosted_configured": strings.TrimSpace(s.cfg.LiLightAPIKey) != "",
 	})
 }
 

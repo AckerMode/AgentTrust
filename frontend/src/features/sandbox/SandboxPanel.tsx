@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Lock, Play, ShieldAlert, ShieldCheck, Terminal, XCircle } from 'lucide-react';
 import { api, parseApiKeys } from '../../api/client';
 import type { ModelProfile, PolicyDecision, PolicyProfile } from '../../types/agenttrust';
@@ -126,6 +126,7 @@ interface SandboxLogEntry {
 interface SandboxPanelProps {
   runtimeImporter?: (file: 'remote.js' | 'hocon.js' | 'kernel.js' | 'index.js') => Promise<any>;
   onOpenAssistant?: () => void;
+  liLightHostedAvailable?: boolean;
 }
 
 function defaultRuntimeImporter(file: 'remote.js' | 'hocon.js' | 'kernel.js' | 'index.js') {
@@ -136,6 +137,7 @@ function defaultRuntimeImporter(file: 'remote.js' | 'hocon.js' | 'kernel.js' | '
 export const SandboxPanel: React.FC<SandboxPanelProps> = ({
   runtimeImporter = defaultRuntimeImporter,
   onOpenAssistant,
+  liLightHostedAvailable = false,
 }) => {
   const defaultLocalTarget = typeof window !== 'undefined' ? `${window.location.origin}/agenttrust` : '';
   const [targetUrl, setTargetUrl] = useState(defaultLocalTarget);
@@ -161,6 +163,20 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
   const [liLightMaxAutoCents, setLiLightMaxAutoCents] = useState(initialLiLight.maxAutoCents);
   const [liLightApprovalId, setLiLightApprovalId] = useState(initialLiLight.approvalId);
   const [liLightNotice, setLiLightNotice] = useState<LiLightNotice | null>(null);
+  const hasInitializedHostedRef = useRef(false);
+
+  useEffect(() => {
+    if (!liLightHostedAvailable || hasInitializedHostedRef.current) return;
+    try {
+      const existing = sessionStorage.getItem(LILIGHT_STORAGE_KEY);
+      if (existing === null && !liLightApiKey.trim()) {
+        hasInitializedHostedRef.current = true;
+        setLiLightEnabled(true);
+        setLiLightGuardGate(false);
+        setLiLightStepsCheckpoint(true);
+      }
+    } catch {}
+  }, [liLightHostedAvailable, liLightApiKey]);
 
   useEffect(() => {
     try {
@@ -170,7 +186,11 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         Boolean(liLightWorkflowId.trim()) ||
         Boolean(liLightStepKey.trim()) ||
         Boolean(liLightApprovalId.trim());
-      if (!hasAnyValue) {
+      const alreadyStored = sessionStorage.getItem(LILIGHT_STORAGE_KEY) !== null;
+      if (!hasAnyValue && !alreadyStored) {
+        return;
+      }
+      if (!hasAnyValue && !liLightHostedAvailable) {
         sessionStorage.removeItem(LILIGHT_STORAGE_KEY);
         return;
       }
@@ -199,6 +219,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
     liLightAmountCents,
     liLightMaxAutoCents,
     liLightApprovalId,
+    liLightHostedAvailable,
   ]);
 
   useEffect(() => {
@@ -377,12 +398,14 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
     }
 
     const trimmedLLKey = liLightApiKey.trim();
+    const useHostedLiLight = liLightHostedAvailable && !trimmedLLKey;
+    const liLightAuthPayload = trimmedLLKey ? { api_key: trimmedLLKey } : { use_hosted_key: true };
     if (liLightEnabled) {
       if (!liLightGuardGate && !liLightStepsCheckpoint) {
         setErrMsg('Enable at least one LiLight check (/api/v1/guard or /api/v1/steps) or disable optional LiLight guardrails.');
         return;
       }
-      if (!trimmedLLKey || (!trimmedLLKey.startsWith('ll_live_') && !trimmedLLKey.startsWith('ll_test_')) || trimmedLLKey.length < 12) {
+      if (!useHostedLiLight && (!trimmedLLKey || (!trimmedLLKey.startsWith('ll_live_') && !trimmedLLKey.startsWith('ll_test_')) || trimmedLLKey.length < 12)) {
         setErrMsg('Enter a valid LiLight API key (ll_live_...) in Runtime Execution Guardrails or disable optional LiLight guardrails.');
         return;
       }
@@ -415,7 +438,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         pushTrace(`[LILIGHT GUARD] Evaluating spend cap (${amtCents}c <= ${capCents}c) for workflow ${wfId}`);
         const guardRes = await api.callLiLightGuardrail({
           operation: 'guard',
-          api_key: trimmedLLKey,
+          ...liLightAuthPayload,
           workflow_id: wfId,
           action: `sandbox:${inspection.frontAgent || inspection.networkName}`,
           target: inspection.targetUrl,
@@ -458,7 +481,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         pushTrace(`[LILIGHT STEPS:BEGIN] Checking/registering step_key=${stKey}`);
         const beginRes = await api.callLiLightGuardrail({
           operation: 'steps',
-          api_key: trimmedLLKey,
+          ...liLightAuthPayload,
           workflow_id: wfId,
           mode: 'begin',
           step_key: stKey,
@@ -540,7 +563,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         try {
           const completeRes = await api.callLiLightGuardrail({
             operation: 'steps',
-            api_key: trimmedLLKey,
+            ...liLightAuthPayload,
             workflow_id: wfId,
             mode: 'complete',
             step_key: stKey,
@@ -758,19 +781,27 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
                     setLiLightNotice(null);
                   }}
                 />
-                <span>Runtime Execution Guardrails (Optional LiLight BYOK)</span>
+                <span>Runtime Execution Guardrails ({liLightHostedAvailable ? 'Judge-Ready Hosted LiLight + BYOK' : 'Optional LiLight BYOK'})</span>
               </label>
-              <a
-                href="https://lilight.ahixlight.com"
-                target="_blank"
-                rel="noreferrer"
-                className="at-link text-xs"
-              >
-                lilight.ahixlight.com
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                {liLightHostedAvailable && !liLightApiKey.trim() && (
+                  <span className="at-badge at-badge--safe">Hosted Key Active</span>
+                )}
+                <a
+                  href="https://lilight.ahixlight.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="at-link text-xs"
+                >
+                  lilight.ahixlight.com
+                </a>
+              </div>
             </div>
             <p className="at-meta-micro">
-              Adds spend caps, human approval gates (<code className="at-code-inline">/api/v1/guard</code>), and idempotent crash-recovery receipts (<code className="at-code-inline">/api/v1/steps</code>) before executing external agents. Keys stay in browser <code className="at-code-inline">sessionStorage</code> and are forwarded only in-flight.
+              Adds spend caps, human approval gates (<code className="at-code-inline">/api/v1/guard</code>), and idempotent crash-recovery receipts (<code className="at-code-inline">/api/v1/steps</code>) before executing external agents.{' '}
+              {liLightHostedAvailable
+                ? 'Backend judge key is configured server-side (never exposed to browser) so checkpointing works immediately; leave blank to use it or supply your own ll_live_... key.'
+                : 'Keys stay in browser sessionStorage and are forwarded only in-flight.'}
             </p>
             {liLightEnabled && (
               <div className="space-y-3 pt-1">
@@ -797,14 +828,14 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="md:col-span-2">
                     <label htmlFor="lilight-api-key" className="block text-xs font-medium mb-1">
-                      LiLight API Key (BYOK <code className="at-code-inline">ll_live_...</code>)
+                      LiLight API Key ({liLightHostedAvailable ? 'Optional BYOK Override' : 'BYOK'} <code className="at-code-inline">ll_live_...</code>)
                     </label>
                     <input
                       id="lilight-api-key"
                       type="password"
                       value={liLightApiKey}
                       onChange={(e) => setLiLightApiKey(e.target.value)}
-                      placeholder="ll_live_..."
+                      placeholder={liLightHostedAvailable ? 'Hosted key active (or paste ll_live_...)' : 'll_live_...'}
                       autoComplete="off"
                       className="at-input font-mono"
                     />

@@ -31,7 +31,8 @@ func newLiLightHTTPClient() *http.Client {
 
 type liLightProxyRequest struct {
 	Operation    string          `json:"operation"`
-	APIKey       string          `json:"api_key"`
+	APIKey       string          `json:"api_key,omitempty"`
+	UseHostedKey bool            `json:"use_hosted_key,omitempty"`
 	WorkflowID   string          `json:"workflow_id"`
 	Action       string          `json:"action,omitempty"`
 	Target       string          `json:"target,omitempty"`
@@ -56,6 +57,25 @@ func (s *Server) handleLiLightGuardrail(w http.ResponseWriter, r *http.Request) 
 	apiKey := strings.TrimSpace(req.APIKey)
 	if apiKey == "" {
 		apiKey = strings.TrimSpace(r.Header.Get("X-LiLight-Key"))
+	}
+	keyMode := "byok"
+	if apiKey == "" && req.UseHostedKey {
+		hosted := strings.TrimSpace(s.cfg.LiLightAPIKey)
+		if hosted == "" {
+			writeErr(w, r, http.StatusBadRequest, "MISSING_LILIGHT_KEY", "Hosted LiLight guardrail key is not configured on backend; supply a visitor ll_live_... key")
+			return
+		}
+		if s.liLightHostedLimiter != nil {
+			clientIP := security.ClientIP(r, s.cfg.TrustProxy)
+			if !s.liLightHostedLimiter.allow(clientIP) {
+				w.Header().Set("Retry-After", "60")
+				writeErr(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "hosted LiLight request quota exceeded for this client IP; retry later or supply your own BYOK key")
+				return
+			}
+			s.liLightHostedLimiter.recordFailure(clientIP)
+		}
+		apiKey = hosted
+		keyMode = "hosted"
 	}
 	if apiKey == "" {
 		writeErr(w, r, http.StatusBadRequest, "MISSING_LILIGHT_KEY", "LiLight API key (ll_live_...) is required")
@@ -205,6 +225,7 @@ func (s *Server) handleLiLightGuardrail(w http.ResponseWriter, r *http.Request) 
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"operation":       op,
+		"key_mode":        keyMode,
 		"upstream_status": resp.StatusCode,
 		"lilight":         parsed,
 	})

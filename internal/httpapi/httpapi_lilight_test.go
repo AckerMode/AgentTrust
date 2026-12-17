@@ -219,3 +219,91 @@ func TestLiLightGuardrailProxy_RedirectBlocked(t *testing.T) {
 		t.Fatalf("expected 502 redirect blocked, got %d (%s)", rec.Code, rec.Body.String())
 	}
 }
+
+func TestLiLightGuardrailProxy_HostedKeyAndSessionExposure(t *testing.T) {
+	const hostedSecret = "ll_live_HostedJudgeSecret99887766"
+	var gotAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if r.URL.Path == "/api/v1/steps" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"cached":false,"status":"ready","step_key":"s1","workflow_id":"wf1"}`))
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"rejected ` + hostedSecret + `"}`))
+	}))
+	defer upstream.Close()
+
+	srv := newTestLiLightServer(t, upstream.URL, nil)
+	// Without hosted key configured -> session=false and use_hosted_key=true fails 400
+	sessRec := httptest.NewRecorder()
+	sessReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8787/api/v1/session", nil)
+	sessReq.Host = "127.0.0.1:8787"
+	srv.Handler().ServeHTTP(sessRec, sessReq)
+	if !strings.Contains(sessRec.Body.String(), `"lilight_hosted_available":false`) {
+		t.Fatalf("expected lilight_hosted_available=false when unset, got %s", sessRec.Body.String())
+	}
+	unconfRec := doLiLightReq(t, srv, "", "local-test-token", map[string]any{
+		"operation":      "steps",
+		"use_hosted_key": true,
+		"workflow_id":    "wf_unconf",
+		"mode":           "begin",
+		"step_key":       "s0",
+	})
+	if unconfRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when hosted key unset, got %d (%s)", unconfRec.Code, unconfRec.Body.String())
+	}
+
+	srv.cfg.LiLightAPIKey = hostedSecret
+
+	recSess := httptest.NewRecorder()
+	reqSess := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8787/api/v1/session", nil)
+	reqSess.Host = "127.0.0.1:8787"
+	srv.Handler().ServeHTTP(recSess, reqSess)
+	if recSess.Code != http.StatusOK {
+		t.Fatalf("expected 200 on session, got %d", recSess.Code)
+	}
+	if !strings.Contains(recSess.Body.String(), `"lilight_hosted_available":true`) {
+		t.Fatalf("expected lilight_hosted_available=true, got %s", recSess.Body.String())
+	}
+	if strings.Contains(recSess.Body.String(), hostedSecret) {
+		t.Fatalf("hosted secret leaked in /api/v1/session")
+	}
+
+	// Hosted steps call succeeds cleanly without exposing key
+	rec := doLiLightReq(t, srv, "", "local-test-token", map[string]any{
+		"operation":      "steps",
+		"use_hosted_key": true,
+		"workflow_id":    "wf_hosted",
+		"mode":           "begin",
+		"step_key":       "s1",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on hosted steps call, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if gotAuth != "Bearer "+hostedSecret {
+		t.Fatalf("expected hosted Authorization header forwarded, got %q", gotAuth)
+	}
+	if !strings.Contains(rec.Body.String(), `"key_mode":"hosted"`) {
+		t.Fatalf("expected key_mode hosted in response, got %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), hostedSecret) {
+		t.Fatalf("hosted secret leaked in response")
+	}
+
+	// Upstream error body mentioning hosted secret must be scrubbed cleanly
+	recErr := doLiLightReq(t, srv, "", "local-test-token", map[string]any{
+		"operation":      "guard",
+		"use_hosted_key": true,
+		"workflow_id":    "wf_hosted",
+		"action":         "act",
+		"target":         "https://site.example",
+	})
+	if recErr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 upstream error, got %d", recErr.Code)
+	}
+	if strings.Contains(recErr.Body.String(), hostedSecret) {
+		t.Fatalf("hosted secret leaked in error response: %s", recErr.Body.String())
+	}
+}

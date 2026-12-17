@@ -18,6 +18,7 @@ AgentTrust supports both **single-binary local execution** (`bin\agenttrust.exe`
    - `AGENTTRUST_SCAN_ALLOW_LOOPBACK=false` (enforces full SSRF blocking in production)
    - `AGENTTRUST_ALLOWED_HOSTS=<your-render-service>.onrender.com`
    - `AGENTTRUST_ALLOWED_ORIGINS=https://<your-vercel-app>.vercel.app`
+   - `AGENTTRUST_LILIGHT_API_KEY=<optional-server-hosted-lilight-key>` *(Optional: sets a backend-protected LiLight key on Render so judges can run `/api/v1/steps` crash-recovery and `/api/v1/guard` checks without registering their own `ll_live_...` key; never committed to Git or exposed to browser JS, rate-limited per IP.)*
    - `AGENTTRUST_ACCESS_PASSWORD=<optional-strong-password>` *(Note: when set, `/api/v1/*` requires unlocking via password in the UI; `/healthz`, `/mcp`, and `/open-agentic/*` stay open for UptimeRobot & Open Agentic Web peers. For public hackathon judging `H13`, either include a judge password in Devpost notes or leave unset during judging.)*
 4. Verify health: `GET https://<your-render-service>.onrender.com/healthz` returns `{"status":"ok"}`.
 5. Note on Render Free Tier disk: Render free tier does not persist local disk across restarts/redeploys (`data/agenttrust.db` resets on deploy).

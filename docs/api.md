@@ -26,7 +26,7 @@ State-changing `/api/v1/*` requests require `X-AgentTrust-Token` obtained from `
 - `GET /api/v1/policies`, `POST /api/v1/policies`: Policy profile CRUD.
 - `POST /api/v1/policies/simulate`, `GET /api/v1/policies/simulations`: Deterministic policy simulation.
 - `GET /api/v1/assistant/env`, `POST /api/v1/assistant/env/test`, `POST /api/v1/assistant/env/explain`: Optional `.env`-configured LLM helper (disabled when `AGENTTRUST_PUBLIC_DEMO_MODE=true`).
-- `POST /api/v1/guardrails/lilight`: Allowlisted forwarding proxy to `https://lilight.ahixlight.com/api/v1/guard` and `/api/v1/steps` for optional visitor BYOK (`ll_live_...`) spend caps, approval gates, and idempotent crash-recovery receipts (in-flight key only, never stored or logged).
+- `POST /api/v1/guardrails/lilight`: Allowlisted forwarding proxy to `https://lilight.ahixlight.com/api/v1/guard` and `/api/v1/steps` supporting visitor BYOK (`ll_live_...`) or backend-hosted judging key (`AGENTTRUST_LILIGHT_API_KEY`, per-IP rate-limited, never returned or logged).
 
 ## MCP Endpoint (`/mcp`)
 Stateless Streamable HTTP (`github.com/modelcontextprotocol/go-sdk`):
